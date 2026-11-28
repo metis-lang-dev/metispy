@@ -417,8 +417,15 @@ def walk(r, name):
     under a dot directory or one of SKIP (bundles, surprise records, caches):
     the root is a workspace too, and may be any directory."""
     import fnmatch
-    out = []
-    for d, dirs, files in os.walk(r):
+    out, seen = [], set()
+    # a linked directory is walked too (a plugin's package: devices/lights -> ../../nina-ha-plugin/domains/lights,
+    # Nina 2026-11-28), each real directory once (no loop, no package found twice through two links)
+    for d, dirs, files in os.walk(r, followlinks=True):
+        real = os.path.realpath(d)
+        if real in seen:
+            dirs[:] = []
+            continue
+        seen.add(real)
         dirs[:] = [x for x in dirs if not x.startswith(".") and x not in SKIP]
         out += [Path(d) / f for f in fnmatch.filter(files, name)]
     return sorted(out)
@@ -434,6 +441,8 @@ def domains(r=None):
     """Every domain with a manifest, by name (a name twice is an error)."""
     out = {}
     for d in _manifests(r):
+        if d.name in out and out[d.name].dir == d.dir:
+            continue  # the same package, reached through a link
         if d.name in out:
             raise ValueError("domain %r twice: %s and %s" % (d.name, out[d.name].dir, d.dir))
         out[d.name] = d
