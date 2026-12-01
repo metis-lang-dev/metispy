@@ -270,6 +270,17 @@ def include_path(spec, base, root=None):
             "%s (%s)" % (d, why) for d, why in [(Path(base), "the including file's directory")] + catalog.places(root)))) from None
 
 
+def file_id(spec, base, path):
+    """The file an include names, whatever path leads to it (metis-lang spec 00 §4, include once; metisc's file_id):
+    its real directory and its name. A linked FILE beside the includer keeps its own name, so it is another unit."""
+    import os
+    from pathlib import Path
+    p = Path(base) / spec
+    if not p.is_file():
+        p = Path(path)
+    return os.path.join(os.path.realpath(p.parent), p.name)
+
+
 def check_duplicate(decls):
     """A stage's rule names are unique across its blocks and its
     includes, across stages, with links in the one space of names
@@ -327,9 +338,10 @@ def check_duplicate(decls):
 
 
 def resolve_includes(cat: ast.Catalog, base_dir) -> ast.Catalog:
-    """Splice included catalogs' DECLS in place of each include (the
-    literal-inclusion semantics; nested includes resolve recursively,
-    cycles rejected). The includer keeps its own name/version/
+    """Splice included catalogs' DECLS in place of each include, a unit
+    once (its first include, depth first; spec 00 §4) where nothing is
+    hidden on either way to it, else literally; nested includes resolve
+    recursively, cycles rejected. The includer keeps its own name/version/
     provenance; layers/stages are ADOPTED from an included file when
     the includer omits them — that is the RDDL-style lifting split: a
     static DOMAIN file (rules, preds, ports, stages) included by a
@@ -370,7 +382,12 @@ def resolve_includes(cat: ast.Catalog, base_dir) -> ast.Catalog:
                                f"rule {n} is hidden from '{d.path}' and named "
                                f"again: a rule is not replaced", d, n)
 
-    def resolve(c, base, seen):
+    taken = set()       # the units already spliced, by file_id
+
+    def resolve(c, base, seen, plain):
+        """PLAIN: nothing is hidden on the way here. Under a hiding a
+        unit's rules may not be the same: there the splice stays literal,
+        and what comes twice is refused."""
         layers, stages = c.layers, c.stages
         decls, hid = [], []
         for d in c.decls:
@@ -390,12 +407,19 @@ def resolve_includes(cat: ast.Catalog, base_dir) -> ast.Catalog:
             # extend `seen` along the recursion path only (metisc
             # resolve_in): a diamond — one file included by two
             # siblings — is not a cycle
+            here = plain and not d.hiding
+            fid = file_id(d.path, base, path)
+            again = here and fid in taken
             inc = parse_file(path)
-            inc, inner = resolve(inc, path.parent, seen | {str(path)})
+            inc, inner = resolve(inc, path.parent, seen | {str(path)}, here)
             hid.append((d, tuple(d.hiding) + inner))
-            decls.extend(hide_rules(d, inc))
             layers = layers or inc.layers
             stages = stages or inc.stages
+            if again:
+                continue
+            if here:
+                taken.add(fid)
+            decls.extend(hide_rules(d, inc))
         for d, hidden in hid:
             check_shadow(decls, d, hidden)
         check_duplicate(decls)
@@ -404,7 +428,7 @@ def resolve_includes(cat: ast.Catalog, base_dir) -> ast.Catalog:
                             decls=tuple(decls)),
                 tuple(n for _, h in hid for n in h))
 
-    return resolve(cat, base_dir, frozenset())[0]
+    return resolve(cat, base_dir, frozenset(), True)[0]
 
 
 def compile_catalog(cat: ast.Catalog,

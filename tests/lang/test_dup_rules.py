@@ -12,7 +12,7 @@ from metis.kernel.diagnostics import render_text
 from metis.lang.compiler import diagnose
 
 DUP = LANG / "corpus/dup"
-REFUSED = {"blocks": "aa", "include": "aa", "nested": "aa", "sibling": "aa", "diamond": "aa", "head": "turn-1"}
+REFUSED = {"blocks": "aa", "include": "aa", "nested": "aa", "sibling": "aa", "head": "turn-1"}
 LINKS = ("link", "link_include", "link_nested")
 MIXED = {"mixed": "back", "mixed_rule": "back", "mixed_include": "back", "mixed_head": "back"}
 
