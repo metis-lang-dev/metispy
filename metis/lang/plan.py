@@ -1,29 +1,35 @@
 """plan GOAL: which deeds, in which order, would bring a state about from here (the metis shell's verb).
 
-Over a sandbox catalog whose effect rules say what a deed would DO (nina-narratives ontology/plan): each deed
-she may try is an `option(D, K)` token, and a plan rule that uses one leaves `did(D, K)`. The verb forks the
-session, gives the options, asks whether the goal is reachable (`query`), takes one run that reaches it, reads
-the steps from `why GOAL` in order, and goes `back`: the session's world is the same before and after.
+Over a sandbox catalog whose effect rules say what a deed would DO (nina-narratives ontology/plan). A plan rule
+is known by its shape, not its name: it takes an `option(D, K)` token (a deed she may try, once) and leaves
+`did(D, K)`. The verb forks the session, gives the options, and SEARCHES: from the fork's start it branches on
+every enabled event, keeps the states it has seen, and stops at a bound. So the answer never depends on the seed.
+It reads the steps of each run that reaches the goal, and goes `back`: the session's world is unchanged.
 
     plan GOAL [with D:K ...] [without D:K ...] [within N] [as ROLE] [alternatives M]
 
-- Options default to every deed the asker's role may do on a class (the composed ontology's admit and bar
-  rules, from the image); `with` names them instead, `without` takes some away.
-- Not reachable: what is lacking (the premise no deed provides, the option that is missing), never a bare
-  "impossible".
-- Up to three alternative plans: the first step of each is blocked (`do ~EVENT`) and the goal asked again.
-  They are alternatives, not ranked.
-- For every step, whether the director would let her do it now (go, held, doubted, turned away), asked of the
-  same ontology in a fork of the session.
-- No number that looks like a probability: reachable or not.
+- The goal already so: "already so: no step is needed", before anything else.
+- Options default to every deed the role may do on a class, as the sandbox's declaration says which rules allow
+  it; `with` names them instead, `without` takes some away.
+- NOT REACHABLE only when the search ran out of states within N steps (it is exact there). When it hit its bound:
+  "not found within …", never NOT REACHABLE.
+- A step that takes a cause away (ending or lowering it) is rejected while another cause of the same quality
+  and level is still there (asked of the sandbox's own "why is it so?" rules); that cause is named as lacking.
+- Up to three plans, not ranked, each a different list of steps.
+- For every step, the gate's answer in the state that step would start from (imagined): for another role, its
+  request (go, held: needs a person's yes, doubted, turned away); for her own, her idea (propose, suggest).
+- No number that looks like a probability.
+
+The declaration, `plan.yaml` beside the catalog, holds every name the verb asks the catalog about: which rules
+say a role may do a deed, the gate's question and answers, and the cause check. Without it the verb plans with
+every option, asks no gate and checks no other cause, and says so.
 """
 import re
 from pathlib import Path
 
-PLAN_RULES = ("fix", "draw", "lower", "stop", "buy", "make", "then")
-_OPT = re.compile(r"^(?P<d>[a-z_]+)[:(](?P<k>[a-z_]+)\)?$")
-_P = re.compile(r"\]?\s*=\s*([0-9.]+)")
-_TRACK = re.compile(r"tracking (\d+) of (\d+) atoms · (\d+) of (\d+) events")
+_OPT = re.compile(r"^(?P<d>[a-z_][a-z0-9_]*)[:(](?P<k>[a-z_][a-z0-9_]*)\)?$")
+CAP = 7          # a plan longer than this is said to be too long to offer as one
+BOUND = 20000    # states the search may visit
 
 
 def _args(atom):
@@ -36,14 +42,41 @@ def _words(s):
     return s.replace("_", " ")
 
 
+def _pat(p):
+    """'cause({Q},{L},{C},{S})' -> a regex with named groups."""
+    out, pos = "", 0
+    for m in re.finditer(r"\{(\w+)\}", p):
+        out += re.escape(p[pos:m.start()]) + f"(?P<{m[1]}>[a-z0-9_]+)"
+        pos = m.end()
+    return re.compile("^" + out + re.escape(p[pos:]) + "$")
+
+
+def _fill(p, **b):
+    return re.sub(r"\{(\w+)\}", lambda m: b[m[1]], p)
+
+
+def _bind(name):
+    return dict(x.split("=", 1) for x in name.partition("[")[2].rstrip("]").split(",") if "=" in x)
+
+
 class PlanVerbs:
     """The `plan` verb, mixed into the shell (metis.lang.repl.Repl)."""
 
-    # -- the catalog's ground plan rules ----------------------------------
+    # -- the catalog: its plan rules, by shape; its declaration ---------------
 
     def _plan_clauses(self):
-        return [c for kind, _, c in self.events_tbl
-                if kind == "clause" and c.name.partition("[")[0] in PLAN_RULES]
+        def shaped(c):
+            takes = any(a.startswith("option(") for a in list(c.consume) + list(c.persist))
+            return takes and any(a.startswith("did(") for a in c.produce)
+        return [c for kind, _, c in self.events_tbl if kind == "clause" and shaped(c)]
+
+    def _plan_decl(self):
+        """plan.yaml beside the catalog, or None."""
+        f = Path(self.path).resolve().parent / "plan.yaml"
+        if not f.exists():
+            return None
+        import yaml
+        return yaml.safe_load(f.read_text()) or {}
 
     def _plan_universe(self):
         """Every option a plan rule can use: (deed, class)."""
@@ -55,21 +88,20 @@ class PlanVerbs:
                     out.append(tuple(xs))
         return out
 
-    def _role_allows(self, role):
-        """(deed, class) the role may ask for, from the director's admit and bar clauses (their names carry
-        the role): admit and admit_lasting allow it; None when the catalog has no such rules."""
-        allowed, any_rule = set(), False
+    def _role_allows(self, role, decl):
+        """(deed, class) the role may do, from the rules the declaration names (`roles`: rule, and which of its
+        bindings is the role, the deed and the class; a role written in lower case is that role)."""
+        allowed = set()
+        rules = {r["rule"]: r for r in (decl or {}).get("roles", [])}
         for kind, _, c in self.events_tbl:
-            if kind != "clause":
+            r = rules.get(c.name.partition("[")[0]) if kind == "clause" else None
+            if not r:
                 continue
-            head, _, b = c.name.partition("[")
-            if head not in ("admit", "admit_lasting", "own", "own_lasting"):
-                continue
-            any_rule = True
-            bind = dict(x.split("=", 1) for x in b.rstrip("]").split(",") if "=" in x)
-            if head.startswith("own") and role == "nina" or bind.get("R") == role:
-                allowed.add((bind.get("D"), bind.get("K")))
-        return allowed if any_rule else None
+            b = _bind(c.name)
+            who = r["role"] if r["role"].islower() else b.get(r["role"])
+            if who == role:
+                allowed.add((b.get(r["deed"]), b.get(r["class"])))
+        return allowed
 
     def _rule_docs(self):
         """rule name -> its %% meaning, over the catalog file and everything it includes."""
@@ -96,7 +128,7 @@ class PlanVerbs:
                 if m and doc:
                     docs.setdefault(m[1], doc)
                 if not t.startswith("%"):
-                    doc = None if not m else None
+                    doc = None
         read(Path(self.path))
         self._plan_docs = docs
         return docs
@@ -106,9 +138,10 @@ class PlanVerbs:
     def do_plan(self, arg):
         """plan GOAL [with D:K ...] [without D:K ...] [within N] [as ROLE] [alternatives M]
         — which deeds, in which order, would bring GOAL about from here: forks, gives the options,
-        asks, prints the steps (from `why GOAL`), what is lacking when it cannot be done, up to M (3)
-        alternatives, and whether the director would let her do each step now; then goes back (the
-        session's world is untouched). Needs a sandbox with effect rules (ontology/plan)."""
+        searches every way from the fork's start (bounded; no seed), prints the steps, what is lacking
+        when it cannot be done, up to M (3) plans not ranked, and the gate's answer for each step in
+        the state it would start from; then goes back (the session's world is untouched). Needs a
+        sandbox with effect rules (ontology/plan) and its declaration (plan.yaml)."""
         try:
             goal, opts = self._plan_parse(arg)
         except ValueError as e:
@@ -118,58 +151,64 @@ class PlanVerbs:
         if self.shelf is not None:
             self._say("plan: already forked — 'back' first (a plan forks the session itself)")
             return
+        if self.counts.get(goal, 0) > 0:
+            self._say(f"plan {goal}\n  already so: no step is needed.")
+            return
         if not self._plan_clauses():
             self._say("plan: this catalog has no effect rules (a sandbox: ontology/plan/sandbox.llp)")
             return
+        decl = self._plan_decl()
         before = (self.stage, dict(self.counts), frozenset(self.masks), len(self.fired))
         role, within = opts["as"], opts["within"]
         universe = self._plan_universe()
         if opts["with"]:
             options = list(opts["with"])
+        elif decl and decl.get("roles"):
+            allows = self._role_allows(role, decl)
+            options = [o for o in universe if o in allows]
         else:
-            allows = self._role_allows(role)
-            options = [o for o in universe if allows is None or o in allows]
+            options = list(universe)
         options = [o for o in options if o not in opts["without"]]
         unknown = [o for o in options if o not in universe]
-        # why an option is missing, for "what is lacking": left out by the person, or not the role's to do
         self._plan_ctx = {"role": role, "without": set(opts["without"]),
                           "not_role": set() if opts["with"] else {o for o in universe if o not in options}}
         out = [f"plan {goal}  (as {role}; options: "
                + (", ".join(f"{d} {k}" for d, k in options) or "none") + ")"]
+        if decl is None:
+            out.append("  note: no plan.yaml beside the catalog: every option, no gate, no check of other causes")
         if unknown:
             out.append("  note: no effect rule uses " + ", ".join(f"{d} {k}" for d, k in unknown))
-        plans, lacking, track = [], None, None
-        blocked = []
-        for i in range(max(1, opts["alternatives"])):
-            got = self._plan_once(goal, options, within, blocked)
-            if got["track"] and track is None:
-                track = got["track"]
-            if not got["steps"]:
-                if i == 0:
-                    lacking = got["lacking"]
-                break
-            if any(p["steps"] == got["steps"] for p in plans):
-                break
-            plans.append(got)
-            blocked = blocked + [got["first_event"]]
+        got = self._plan_run(goal, options, within, decl, opts["alternatives"], role)
         after = (self.stage, dict(self.counts), frozenset(self.masks), len(self.fired))
-        if not plans:
-            out.append("  NOT REACHABLE from here" + (f" within {within} steps" if within else "") + ".")
-            for line in lacking or ["no rule of this sandbox can bring it about"]:
-                out.append("  lacking: " + line)
-        else:
-            gates = self._plan_gate(role, {s for p in plans for s in p["steps"]})
-            for n, p in enumerate(plans, 1):
-                head = "  REACHABLE. Plan:" if n == 1 else f"  Alternative {n - 1} (not ranked):"
-                out.append(head)
+        if got["plans"]:
+            for n, p in enumerate(got["plans"], 1):
+                out.append("  REACHABLE. Plan:" if n == 1 else f"  Alternative {n - 1} (not ranked):")
                 for j, (d, k) in enumerate(p["steps"], 1):
-                    out.append(f"    {j}. {d} {_words(k)}  — the director: {gates.get((d, k), 'not asked')}")
+                    g = p["gates"][j - 1]
+                    out.append(f"    {j}. {d} {_words(k)}" + (f"  — {g}" if g else ""))
                 for a in p["assumed"]:
                     out.append(f"     assumes, by her rules: {a}")
-            out.append("  (alternatives, not ranked)" if len(plans) > 1 else
-                       "  (one plan: no other way with these options)" if opts["alternatives"] > 1 else "")
-        if track:
-            out.append(f"  tracked {track[0]} of {track[1]} atoms and {track[2]} of {track[3]} events")
+                if len(p["steps"]) > CAP:
+                    out.append(f"     note: {len(p['steps'])} steps, more than {CAP}: too long to offer as one plan")
+            if decl and (decl.get("gate") or decl.get("own")):
+                out.append("  (each answer is the gate's in the state that step would start from, imagined: "
+                           "the real gate is asked again when a step is really taken)")
+            if opts["alternatives"] > 1:
+                out.append("  (alternatives, not ranked)" if len(got["plans"]) > 1 else
+                           "  (one plan: no other way with these options"
+                           + ("" if got["exhausted"] else f", within the {got['states']} states searched") + ")")
+        elif got["rejected"]:
+            out.append("  NOT REACHABLE: every way ends one cause while another still holds the quality.")
+            for line in got["rejected"]:
+                out.append("  lacking: " + line)
+        elif got["exhausted"]:
+            out.append(f"  NOT REACHABLE from here within {within} steps.")
+            for line in self._plan_lacking(goal, options) or ["no rule of this sandbox can bring it about"]:
+                out.append("  lacking: " + line)
+        else:
+            out.append(f"  NOT FOUND within the {got['states']} states searched (the search was cut, not "
+                       f"exhausted: it may still be reachable; try within N)")
+        out.append(f"  searched {got['states']} states" + ("" if got["exhausted"] else " (cut at the bound)"))
         out.append("  the session's world: " + ("unchanged" if before == after else "CHANGED (a bug: report it)"))
         self._say("\n".join(x for x in out if x))
 
@@ -198,79 +237,155 @@ class PlanVerbs:
             opts["alternatives"] = 3
         return goal, opts
 
-    def _plan_once(self, goal, options, within, blocked):
-        """One plan in a fork: {steps, assumed, first_event, track, lacking}; the session is restored."""
-        res = {"steps": [], "assumed": [], "first_event": None, "track": None, "lacking": None}
+    # -- the search --------------------------------------------------------
+
+    def _plan_run(self, goal, options, within, decl, want, role):
+        """In a fork: the options given, every way searched; the plans, each step's gate answer."""
+        res = {"plans": [], "rejected": [], "exhausted": False, "states": 0}
         said = self._quiet("fork")
         if self.shelf is None:
-            res["lacking"] = ["the session could not fork: " + said.strip()]
+            res["rejected"] = ["the session could not fork: " + said.strip()]
             return res
         try:
             for d, k in options:
                 self._quiet(f"assert option({d},{k})")
-            for ev in blocked:
-                self._quiet(f"do ~{ev}")
-            q = self._quiet(f"query {goal} {within}")
-            m = _TRACK.search(q)
-            if m:
-                res["track"] = tuple(int(x) for x in m.groups())
-            p = _P.search(q)
-            if not p or float(p[1]) == 0.0:
-                res["lacking"] = self._plan_lacking(goal)
-                return res
-            for _ in range(5):  # a run that reaches it (the sampler may wander; a few draws)
-                for _ in range(within):
-                    if self.counts.get(goal, 0) > 0:
-                        break
-                    if "quiescent" in self._quiet("step"):
-                        break
-                if self.counts.get(goal, 0) > 0:
+            found, parent, rejected, exhausted = self._plan_search(goal, within, decl)
+            res["exhausted"], res["states"] = exhausted, len(parent)
+            seen = []
+            for st in found:
+                path = []
+                while parent[st] is not None:
+                    st, i = parent[st]
+                    path.append((st, i))
+                path.reverse()
+                p = self._plan_steps(goal, path)
+                if p["steps"] and p["steps"] not in [q["steps"] for q in seen]:
+                    seen.append(p)
+                if len(seen) >= max(1, want):
                     break
-            if self.counts.get(goal, 0) <= 0:
-                res["lacking"] = ["reachable in principle, but no run reached it within "
-                                  f"{within} steps (try within N)"]
-                return res
-            res.update(self._plan_steps(goal))
+            if not seen:
+                res["rejected"] = list(dict.fromkeys(rejected))
+            for p in seen:
+                p["gates"] = [self._plan_gate(role, d, k, st, decl) for (d, k), st in zip(p["steps"], p["starts"])]
+            res["plans"] = seen
             return res
         finally:
             self._quiet("back")
 
-    def _plan_steps(self, goal):
-        """The plan's events from `why GOAL`, in order: their did(D,K), the rules' meanings."""
-        res = self._why(goal)
-        steps, assumed, first = [], [], None
-        if isinstance(res, str):
-            return {"steps": steps, "assumed": assumed, "first_event": first}
-        _, members, _ = res
-        docs = self._rule_docs()
-        for k in sorted(m for m in members if m > 0):
-            name = self.fired[k - 1] if isinstance(self.fired[k - 1], str) else str(self.fired[k - 1])
-            head = name.partition("[")[0]
-            if head not in PLAN_RULES:
-                continue
-            clause = next((c for c in self._plan_clauses() if c.name == name), None)
-            dids = [_args(a)[1] for a in (clause.produce if clause else {}) if a.startswith("did(")]
-            for d, kk in dids:
-                steps.append((d, kk))
-            if first is None:
-                first = name
-            if head in docs:
-                bind = dict(x.split("=", 1) for x in name.partition("[")[2].rstrip("]").split(",") if "=" in x)
-                assumed.append(re.sub(r"\{(\w+)\}", lambda m: _words(bind.get(m[1], m[1])), docs[head]))
-        return {"steps": steps, "assumed": assumed, "first_event": first}
+    def _plan_search(self, goal, within, decl):
+        """Breadth first from the fork's start over (stage, counts), every enabled event a branch, each state
+        once: (goal states in the order found, parent links, rejected steps' reasons, exhausted)."""
+        plan_ev = {c.name for c in self._plan_clauses()}
+        start = (self.stage, frozenset(self.counts.items()))
+        parent, found, rejected = {start: None}, [], []
+        frontier, depth = [start], 0
+        while frontier and depth < within:
+            nxt = []
+            for st in frontier:
+                self.stage, self.counts = st[0], dict(st[1])
+                for i, _w in self._candidates():
+                    kind, _, ev = self.events_tbl[i]
+                    if ev.name in plan_ev:
+                        why = self._plan_other_causes(ev, st, decl)
+                        if why:
+                            rejected.extend(why)
+                            continue
+                    c = dict(st[1])
+                    for q, n in ev.consume.items():
+                        c[q] = c.get(q, 0) - n
+                    for q, n in ev.produce.items():
+                        c[q] = c.get(q, 0) + n
+                    new = (ev.post if kind == "link" else st[0], frozenset((q, n) for q, n in c.items() if n > 0))
+                    if new in parent:
+                        continue
+                    parent[new] = (st, i)
+                    if dict(new[1]).get(goal, 0) > 0:
+                        found.append(new)
+                    else:
+                        nxt.append(new)
+                    if len(parent) >= BOUND:
+                        return found, parent, rejected, False
+            frontier, depth = nxt, depth + 1
+        return found, parent, rejected, not frontier
 
-    def _plan_lacking(self, goal, depth=3):
-        """Why the goal cannot be assembled from here (inside the fork, the options given): for each rule
-        that could make it, the premise nothing provides — an option not given, or an atom no rule makes."""
-        clauses = self._plan_clauses() + [c for kind, _, c in self.events_tbl if kind == "clause"]
-        makers = {}
-        for c in clauses:
+    def _plan_other_causes(self, ev, st, decl):
+        """A step that takes a cause away (its deed is one the declaration's causes.removes names), while the
+        sandbox's own "why is it so?" rules find another cause of the same quality and level: the reasons."""
+        cz = (decl or {}).get("causes")
+        dids = [_args(a)[1] for a in ev.produce if a.startswith("did(")]
+        if not cz or not dids or dids[0][0] not in cz.get("removes", ()):
+            return []
+        k = dids[0][1]
+        lvl = _pat(cz["level"])
+        ql = next((m.groupdict() for a in list(ev.consume) + list(ev.persist) for m in [lvl.match(a)] if m), None)
+        if not ql:
+            return []
+        h = dict(st[1])
+        ask = _fill(cz["ask"], **ql)
+        h[ask] = h.get(ask, 0) + 1
+        others = [_pat(p) for p in cz["other"]]
+        out = []
+        for kind, _, c in self.events_tbl:
+            if kind != "clause":
+                continue
+            if any(h.get(a, 0) < n for a, n in list(c.consume.items()) + list(c.persist.items())):
+                continue
             for a in c.produce:
-                makers.setdefault(a, []).append(c)
+                for o in others:
+                    m = o.match(a)
+                    if not m:
+                        continue
+                    b = m.groupdict()
+                    if b.get("Q") != ql["Q"] or b.get("L") != ql["L"] or b.get("C") == k:
+                        continue
+                    q, s = _words(ql["Q"]), _words(b.get("S", ""))
+                    src = (f"a {_words(b['C'])} {s} still pushes it" if b.get("C") else
+                           f"it is {ql['L']} {s} too, and comes in")
+                    out.append(f"'{dids[0][0]} {_words(k)}' leaves {q} {ql['L']}: {src}")
+        return out
+
+    def _plan_steps(self, goal, path):
+        """The plan's steps from one path: the plan events the goal depends on (walked back from it over what
+        each event takes and leaves), in order; the rules' meanings; the state each step starts from."""
+        plan_ev = {c.name for c in self._plan_clauses()}
+        need, keep = {goal}, []
+        for st, i in reversed(path):
+            ev = self.events_tbl[i][2]
+            if need & set(ev.produce):
+                keep.append((st, ev))
+                need |= set(ev.consume) | set(ev.persist)
+        keep.reverse()
+        docs = self._rule_docs()
+        steps, assumed, starts = [], [], []
+        for st, ev in keep:
+            if ev.name not in plan_ev:
+                continue
+            for a in ev.produce:
+                if a.startswith("did("):
+                    steps.append(tuple(_args(a)[1]))
+                    starts.append(st)
+            head = ev.name.partition("[")[0]
+            if head in docs:
+                b = _bind(ev.name)
+                assumed.append(re.sub(r"\{(\w+)\}", lambda m: _words(b.get(m[1], m[1])), docs[head]))
+        return {"steps": steps, "assumed": list(dict.fromkeys(assumed)), "starts": starts}
+
+    def _plan_lacking(self, goal, options, depth=3):
+        """Why the goal cannot be assembled from here (the options given): for each rule that could make it,
+        the premise nothing provides — an option not given, or an atom no rule makes."""
+        plan_ev = {c.name for c in self._plan_clauses()}
+        held = dict(self.counts)
+        for d, k in options:
+            held[f"option({d},{k})"] = 1
+        makers = {}
+        for kind, _, c in self.events_tbl:
+            if kind == "clause":
+                for a in c.produce:
+                    makers.setdefault(a, []).append(c)
         out = []
 
         def missing(atom, d, seen):
-            if self.counts.get(atom, 0) > 0:
+            if held.get(atom, 0) > 0:
                 return []
             if atom.startswith("option("):
                 dd, kk = _args(atom)[1]
@@ -278,7 +393,7 @@ class PlanVerbs:
                 if (dd, kk) in ctx.get("without", ()):
                     return [f"'{dd} {_words(kk)}' is left out (without)"]
                 if (dd, kk) in ctx.get("not_role", ()):
-                    return [f"'{dd} {_words(kk)}' is not {ctx['role']}'s to do (the director has no mark for it): "
+                    return [f"'{dd} {_words(kk)}' is not {ctx['role']}'s to do (no rule allows it): "
                             "a step for somebody else"]
                 return [f"the deed '{dd} {_words(kk)}' is not among the options"]
             ms = [c for c in makers.get(atom, []) if c.name not in seen]
@@ -288,50 +403,52 @@ class PlanVerbs:
                 return [f"{atom}: not so now"]
             best = None
             for c in ms[:12]:
-                need = [a for a in list(c.consume) + list(c.persist) if self.counts.get(a, 0) <= 0]
+                need = [a for a in list(c.consume) + list(c.persist) if held.get(a, 0) <= 0]
                 why = [x for a in need for x in missing(a, d - 1, seen | {c.name})]
                 if best is None or len(why) < len(best[1]):
                     best = (c, why)
             return best[1] if best else []
 
         for c in makers.get(goal, [])[:20]:
-            if c.name.partition("[")[0] not in PLAN_RULES:
+            if c.name not in plan_ev:
                 continue
-            need = [a for a in list(c.consume) + list(c.persist) if self.counts.get(a, 0) <= 0]
+            need = [a for a in list(c.consume) + list(c.persist) if held.get(a, 0) <= 0]
             why = [x for a in need for x in missing(a, depth - 1, {c.name})]
-            line = f"by {c.name}: " + ("; ".join(dict.fromkeys(why)) if why else "nothing lacking (blocked?)")
+            line = f"by {c.name}: " + ("; ".join(dict.fromkeys(why)) if why else
+                                        "every premise is there, but no run within the steps given reaches it")
             if line not in out:
                 out.append(line)
         if not out:
             out = [f"no effect rule makes {goal}: it cannot be planned for in these terms"]
         return out[:6]
 
-    def _plan_gate(self, role, steps):
-        """(deed, class) -> go | held | doubted | turned away | no answer: the composed ontology asked in a
-        fork of the session (the director's admit, admit_lasting, bar; a doubt keeps a held one held)."""
-        out = {}
-        for d, k in steps:
-            if self._quiet("fork") and self.shelf is None:
-                out[(d, k)] = "not asked (no fork)"
-                continue
-            try:
-                if not any(a.startswith("asker(") for a, n in self.counts.items() if n > 0):
-                    self._quiet(f"assert asker({role})")
-                self._quiet(f"assert asked({d},{k})")
-                for _ in range(40):
-                    if "quiescent" in self._quiet("step"):
-                        break
-                c = self.counts
-                if c.get(f"turned_away({d},{k})", 0):
-                    out[(d, k)] = "turned away"
-                elif c.get(f"doubt({d},{k})", 0):
-                    out[(d, k)] = "doubted (held: something is against it now)"
-                elif c.get(f"held({d},{k})", 0):
-                    out[(d, k)] = "held (lasting: weighed, nothing against it found)"
-                elif c.get(f"go({d},{k})", 0):
-                    out[(d, k)] = "go"
-                else:
-                    out[(d, k)] = "no answer (the deed is not marked on this class: declined)"
-            finally:
-                self._quiet("back")
-        return out
+    # -- the gate ----------------------------------------------------------
+
+    def _plan_gate(self, role, d, k, st, decl):
+        """The gate's answer for one step, in the state it would start from (the plan's bookkeeping taken
+        out): the declaration's `own` question for the self role (her idea), `gate` for any other (a request
+        from that role, every other asker removed first). "" when the declaration has none."""
+        decl = decl or {}
+        g = decl.get("own" if role == decl.get("self") else "gate")
+        if not g:
+            return ""
+        if self._quiet("fork") and self.shelf is None:
+            return "not asked (no fork)"
+        try:
+            asker = _pat(decl["asker"]) if decl.get("asker") else None
+            c = {a: n for a, n in st[1] if not a.startswith(("option(", "did("))
+                 and not (asker and asker.match(a))}
+            if asker and g is decl.get("gate"):
+                c[_fill(decl["asker"], R=role)] = 1
+            q = _fill(g["ask"], D=d, K=k)
+            c[q] = c.get(q, 0) + 1
+            self.stage, self.counts = st[0], c
+            for _ in range(60):
+                if "quiescent" in self._quiet("step"):
+                    break
+            for atom, says in g["answers"]:
+                if self.counts.get(_fill(atom, D=d, K=k), 0):
+                    return says
+            return g.get("none", "no answer")
+        finally:
+            self._quiet("back")
