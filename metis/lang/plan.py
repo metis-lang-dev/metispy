@@ -159,7 +159,7 @@ class PlanVerbs:
             return
         decl = self._plan_decl()
         before = (self.stage, dict(self.counts), frozenset(self.masks), len(self.fired))
-        role, within = opts["as"], opts["within"]
+        role, within = opts["as"] or (decl or {}).get("self"), opts["within"]   # no declaration: no role
         universe = self._plan_universe()
         if opts["with"]:
             options = list(opts["with"])
@@ -172,7 +172,7 @@ class PlanVerbs:
         unknown = [o for o in options if o not in universe]
         self._plan_ctx = {"role": role, "without": set(opts["without"]),
                           "not_role": set() if opts["with"] else {o for o in universe if o not in options}}
-        out = [f"plan {goal}  (as {role}; options: "
+        out = [f"plan {goal}  (" + (f"as {role}; " if role else "no role; ") + "options: "
                + (", ".join(f"{d} {k}" for d, k in options) or "none") + ")"]
         if decl is None:
             out.append("  note: no plan.yaml beside the catalog: every option, no gate, no check of other causes")
@@ -216,7 +216,7 @@ class PlanVerbs:
         words = arg.split()
         if not words:
             raise ValueError("no goal")
-        goal, opts, key = words[0], {"with": [], "without": [], "within": 30, "as": "nina",
+        goal, opts, key = words[0], {"with": [], "without": [], "within": 30, "as": None,
                                      "alternatives": 3}, None
         for w in words[1:]:
             if w in ("with", "without", "within", "as", "alternatives"):
@@ -320,7 +320,13 @@ class PlanVerbs:
         ql = next((m.groupdict() for a in list(ev.consume) + list(ev.persist) for m in [lvl.match(a)] if m), None)
         if not ql:
             return []
+        # asked in the state AFTER the step: an occurrence it takes away (end) is gone, one it only eases
+        # (lower) is still there, so a cause of its own class counts only beyond that one occurrence
         h = dict(st[1])
+        for q, n in ev.consume.items():
+            h[q] = h.get(q, 0) - n
+        for q, n in ev.produce.items():
+            h[q] = h.get(q, 0) + n
         ask = _fill(cz["ask"], **ql)
         h[ask] = h.get(ask, 0) + 1
         others = [_pat(p) for p in cz["other"]]
@@ -336,13 +342,19 @@ class PlanVerbs:
                     if not m:
                         continue
                     b = m.groupdict()
-                    if b.get("Q") != ql["Q"] or b.get("L") != ql["L"] or b.get("C") == k:
+                    if b.get("Q") != ql["Q"] or b.get("L") != ql["L"]:
                         continue
+                    if b.get("C") == k:   # its own class: only another occurrence than the one the step eases
+                        kept = [x for x in c.consume.keys() | c.persist.keys() if x in ev.persist]
+                        need = {**c.persist, **c.consume}
+                        if any(h.get(x, 0) < need[x] + 1 for x in kept):
+                            continue
                     q, s = _words(ql["Q"]), _words(b.get("S", ""))
-                    src = (f"a {_words(b['C'])} {s} still pushes it" if b.get("C") else
+                    who = "another" if b.get("C") == k else "a"
+                    src = (f"{who} {_words(b['C'])} {s} still pushes it" if b.get("C") else
                            f"it is {ql['L']} {s} too, and comes in")
                     out.append(f"'{dids[0][0]} {_words(k)}' leaves {q} {ql['L']}: {src}")
-        return out
+        return list(dict.fromkeys(out))
 
     def _plan_steps(self, goal, path):
         """The plan's steps from one path: the plan events the goal depends on (walked back from it over what

@@ -142,7 +142,7 @@ GATED = textwrap.dedent("""\
     layers (dyn).
     stages (act).
     types (deed class quality level role).
-    type deed {begin end add}.
+    type deed {begin end add lower}.
     type class {washing cleaning cleaner cooking rain music entry food c1 c2 c3 c4 c5 c6 c7 c8 c9}.
     type quality {humidity}.
     type level {low fair high}.
@@ -155,7 +155,7 @@ GATED = textwrap.dedent("""\
     bwd lasting(deed).
     bwd before(class, class).
     uses(washing, cleaner). uses(cleaning, cleaner).
-    pushes(cooking, humidity, high). pushes(rain, humidity, high).
+    pushes(cooking, humidity, high). pushes(rain, humidity, high). pushes(music, humidity, high).
     may(owner, add). barred(guest, add). may(nina, add). may(nina, begin).
     mild(add). lasting(begin).
     before(c1, c2). before(c2, c3). before(c3, c4). before(c4, c5). before(c5, c6). before(c6, c7). before(c7, c8).
@@ -184,6 +184,8 @@ GATED = textwrap.dedent("""\
       zz_then [dyn] : option(begin, N) * before(K, N) * made(K) -o made(N) * did(begin, N).
       %% End the {K}: what it pushes goes with it.
       zz_stop [dyn] : option(end, K) * at(K) * pushes(K, Q, L) * level_is(Q, L) -o level_is(Q, fair) * did(end, K).
+      %% Lower the {K}: what it pushes eases; it goes on.
+      zz_lower [dyn] : option(lower, K) * $at(K) * pushes(K, Q, L) * level_is(Q, L) -o level_is(Q, fair) * did(lower, K).
       %% Add an entry: the {S} is there again.
       zz_buy [dyn] : option(add, entry) * short(S) -o have(S) * did(add, entry).
       %% {Q} is {L}: a {C} is going on.
@@ -215,7 +217,7 @@ DECL = textwrap.dedent("""\
       answers: [["propose({D},{K})", "propose: she may do it herself"], ["suggest({D},{K})", "suggest: a person decides"]]
       none: "no answer"
     causes:
-      removes: [end]
+      removes: [end, lower]
       level: "level_is({Q},{L})"
       ask: "why({Q},{L})"
       other: ["cause({Q},{L},{C})"]
@@ -316,3 +318,32 @@ def test_no_declaration_is_said_and_asks_no_gate(tmp_path):
     say("assert short(food)")
     got = say("plan have(food) with add:entry")
     assert "no plan.yaml beside the catalog" in got and "1. add entry\n" in got, got
+
+
+# -- review 2 (review/plan-review-2.md) -----------------------------------------------------------------------
+
+def test_two_occurrences_of_one_class_are_two_causes(tmp_path):
+    """Two musics: ending or lowering one leaves the other pushing it. Control: one music, one step."""
+    for deed in ("end", "lower"):
+        _, say = gated(tmp_path)
+        say("assert at(music) 2")
+        say("assert level_is(humidity,high)")
+        got = say(f"plan level_is(humidity,fair) with {deed}:music")
+        assert "NOT REACHABLE" in got and "another music" in got, (deed, got)
+        _, say = gated(tmp_path)
+        say("assert at(music)")
+        say("assert level_is(humidity,high)")
+        got = say(f"plan level_is(humidity,fair) with {deed}:music")
+        assert f"1. {deed} music" in got and "another" not in got, (deed, got)
+
+
+def test_the_default_role_is_the_declarations_self(tmp_path):
+    _, say = gated(tmp_path)
+    say("assert short(food)")
+    assert "(as nina; " in say("plan have(food)")
+    bare = tmp_path / "bare"
+    bare.mkdir()
+    _, say = gated(bare, decl=False)                            # control: no declaration, no role
+    say("assert short(food)")
+    got = say("plan have(food) with add:entry")
+    assert "(no role; " in got and "nina" not in got, got
