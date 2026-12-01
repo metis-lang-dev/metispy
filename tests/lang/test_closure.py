@@ -4,6 +4,7 @@
 linter (spec/08 lint phase) over a program that compiles."""
 
 import os
+import re
 import subprocess
 import textwrap
 
@@ -244,14 +245,33 @@ def test_lint_checks_fixture_fires_l7_l8_l9():
     assert ("== metisc --lint lint_checks.llp --manifest lint_checks.yaml\n" + full) in golden
 
 
+# The road planner's findings that are known and open, each by name: never a blanket pass. levelk.llp's three yields
+# read `believed` in the planner's safety stage. That is metis-catalog's design (metis-worlds road/docs/LEVELK.md: the
+# game decides how assertive the planner is, and the safety argument is the responder's belief-free shield, the
+# architect's step 4 ruling). Whether these rules should stay in that stage is the road's to decide. Moving them to a
+# later stage would silence the lint and change the driving: a yield that now competes with inch_hidden would lose to
+# it every time. So the lint still warns, and this test holds exactly these three: one more, or one fewer, fails.
+ROAD_KNOWN_LINT = {
+    "planner": {("belief-in-safety", "levelk.llp", rule) for rule in
+                ("safety/yield_game_l0", "safety/yield_game_l1", "safety/yield_game_l2")},
+}
+
+
 @pytest.mark.parametrize("member", ["responder", "planner", "signals"])
-def test_lint_is_quiet_on_the_road_members_with_their_manifest_lines(member):
+def test_lint_on_the_road_members_is_only_what_is_known(member):
     road = LANG.parent / "metis-catalog/domains/road" / member
     if not (road / ("%s.llp" % member)).is_file():
         pytest.skip("no metis-catalog beside")
     if "commands:" not in (road / "domain.yaml").read_text():
         pytest.skip("the catalog before its lint lines (checks-open s-17e557f0)")
+    known = ROAD_KNOWN_LINT.get(member, set())
+    if known and "levelk.llp" not in (road / ("%s.llp" % member)).read_text():
+        known = set()                        # a catalog from before the level-k rules: quiet, as it was
     r = _lint_both(road, ["%s.llp" % member, "--manifest", "domain.yaml", "--strict"])
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert "no lint finding" in r.stdout
+    found = re.findall(r"^warning (\S+) @ ([^:\s]+):\d+:\d+ \(([^)]*)\)", r.stdout, re.M)
+    assert sorted(found) == sorted(known), r.stdout + r.stderr
+    warnings = [ln for ln in r.stdout.splitlines() if ln.startswith(("warning", "error"))]
+    assert len(warnings) == len(known), r.stdout + r.stderr       # no finding in a form the pattern above would miss
+    assert r.returncode == (1 if known else 0), r.stdout + r.stderr
+    assert ("no lint finding" in r.stdout) == (not known), r.stdout + r.stderr
 
