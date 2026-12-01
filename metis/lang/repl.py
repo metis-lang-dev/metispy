@@ -1102,6 +1102,12 @@ class Repl(LoopVerbs, Cmd):
         self.counts[atom] = c
         if c == 0:
             self.counts.pop(atom, None)
+        if self.stage == DONE:
+            # an edit REVIVES a quiescent world, as a tick does (G6:
+            # quiet, not dead): a trace script's next beat is an assert
+            # into a world the last run left quiet
+            self.stage = self.__dict__.get("_quiet_stage") \
+                or self.prog.init_stage
         self._rebase()
         self._say(f"{atom}:{c}")
         return True

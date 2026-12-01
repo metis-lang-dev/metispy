@@ -53,6 +53,15 @@ def test_quiescence_is_done(prog):
     assert out["done"] and out["stage"] == "(done)" and out["counts"] == {"c": 2}
 
 
+def test_an_assert_revives_a_quiet_world(prog):
+    """A trace script's next beat: an assert into a world the last run left quiet must be able to fire (quiet, not
+    dead, as a tick already has it). Before, the stage stayed (done) and `run` answered (quiescent)."""
+    cli = _cli(prog, "run 50\nassert a 2\nrun 50\nstate\n")
+    last = [ln for ln in cli if ln.startswith("stage (done) |")][-1]
+    assert last == "stage (done) | c:3", cli
+    assert "ab ab bbc" in cli
+
+
 def test_step_snapshot_restore_undo_reset(prog):
     r = Repl.open(prog)
     s0 = r.state()
