@@ -35,6 +35,7 @@ from metis.lang.measure import (Arm, cone_names, footer, measure,
                                 parse_tail, pval, readout_text,
                                 structural)
 from metis.loop.verbs import LoopState, LoopVerbs, fmt as _loop_fmt
+from metis.lang.plan import PlanVerbs
 from metis.loop.wire import _note
 from metis.lang.directives import (DirectiveError, embedded_case,
                                    render_run, state_table, atom_rows,
@@ -304,7 +305,7 @@ def _first_sentence(words):
     return (m.group(1) if m else one)[:200]
 
 
-class Repl(LoopVerbs, Cmd):
+class Repl(PlanVerbs, LoopVerbs, Cmd):
     prompt = "llp> "
 
     def __init__(self, path, seed=1, terminal=False, plugin=None,
@@ -1324,9 +1325,36 @@ class Repl(LoopVerbs, Cmd):
         self._say(f"back in the actual world (#{len(self.fired)})")
         self.do_state("")
 
-    _WHATIF = re.compile(
-        r"^\s*#?(?P<k>\d+)\s+(?P<dos>(?:do\(\s*[^()]+\)\s*)+)"
-        r"(?P<mode>query|run)\s+(?P<rest>.+?)\s*$")
+    _WHATIF_HEAD = re.compile(r"^\s*#?(?P<k>\d+)\s+(?P<tail>do\(.*)$")
+
+    @staticmethod
+    def _whatif_split(arg):
+        """'K do(X) do(+at(rain,outside)) query A' -> {k, dos, mode, rest} or None: each do(...) read with its
+        parentheses balanced, so an atom with arguments is one (it was cut at its first ')')."""
+        m = Repl._WHATIF_HEAD.match(arg)
+        if not m:
+            return None
+        s, i, dos = m["tail"], 0, []
+        while True:
+            while i < len(s) and s[i].isspace():
+                i += 1
+            if not s.startswith("do(", i):
+                break
+            j, depth = i + 3, 1
+            while j < len(s) and depth:
+                depth += {"(": 1, ")": -1}.get(s[j], 0)
+                j += 1
+            if depth:
+                return None
+            inner = s[i + 3:j - 1].strip()
+            if not inner:
+                return None
+            dos.append(inner)
+            i = j
+        rest = re.match(r"^(?P<mode>query|run)\s+(?P<rest>.+?)\s*$", s[i:])
+        if not dos or not rest:
+            return None
+        return {"k": m["k"], "dos": dos, "mode": rest["mode"], "rest": rest["rest"]}
 
     def _quiet(self, line):
         """Run a command with its output captured (whatif's inner
@@ -1345,16 +1373,16 @@ class Repl(LoopVerbs, Cmd):
         the actual world. query reads at @N cone steps by default (N =
         the actual remainder's cone events — spec 11 D1), exact on the
         cone below the budget, sampled ± ci above it; run is one
-        sampled draw. do(+A [N]) do(-A) do(EVENT) do(~EVENT)."""
-        m = self._WHATIF.match(arg)
+        sampled draw. do(+A [N]) do(-A) do(EVENT) do(~EVENT); an atom with
+        arguments is one: do(+at(rain,outside))."""
+        m = self._whatif_split(arg)
         if not m:
             self._say("usage: whatif K do(X) [do(Y)...] query ATOM "
                       "[@N|@frame|N] [exact|sampled|full] | "
                       "whatif K do(X)... run N")
             return
         k = int(m["k"])
-        dos = [d.strip() for d in
-               re.findall(r"do\(\s*([^()]+?)\s*\)", m["dos"])]
+        dos = m["dos"]
         rest = m["rest"].split()
         n = len(self.fired)
         try:
