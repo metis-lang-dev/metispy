@@ -98,7 +98,8 @@ def _substitutions(vars_, distinct, guards, sig: Signature,
                 dom = [c for c in dom if c in vals]
         for c in dom:
             subst[v] = c
-            if any(subst[x] == subst[y] for x, y in ds):
+            # a side that is no variable is a constant, standing for itself (spec 00 §2)
+            if any(subst.get(x, x) == subst.get(y, y) for x, y in ds):
                 continue
             if checks and not all(horn.derivable(
                     (g[0], tuple(subst.get(a, a) for a in g[1])))

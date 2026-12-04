@@ -713,6 +713,28 @@ def compile_catalog(cat: ast.Catalog,
                 # (policy-tuning step 1: a brain's rule OOM-killed at 6G)
                 bound = {t.value for a in r.body if isinstance(a, ast.Atom)
                          for t in a.terms if t.kind == "var"}
+                # a distinct pair X <> t: X, and t when it is a variable, must
+                # be bound by a left-side atom (a pair binds nothing); a
+                # constant t must be a member of X's type. Else the pair
+                # would silently exclude nothing (metis-lang compile.ml)
+                all_types = {**base_types, **types}
+                for dp in r.body:
+                    if not isinstance(dp, ast.Distinct):
+                        continue
+                    for v in (dp.a, dp.b):
+                        if v[:1].isupper() and v[:1].isascii() \
+                                and v not in bound:
+                            emit("var-untypable",
+                                 f"{r.name}: var {v} untypable",
+                                 (("var", v),))
+                    if not (dp.b[:1].isupper() and dp.b[:1].isascii()):
+                        ty = vars_.get(dp.a)
+                        if ty in all_types and dp.b not in all_types[ty]:
+                            emit("const-not-in-type",
+                                 f"{r.name}: constant '{dp.b}' is not a "
+                                 f"{ty} (<> argument 2)",
+                                 (("const", dp.b), ("type", ty),
+                                  ("pred", "<>"), ("arg", "2")))
                 free = []
                 for a in r.head:
                     for t in a.terms:
