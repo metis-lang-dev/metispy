@@ -52,6 +52,7 @@ def _substitutions(vars_, distinct, guards, sig: Signature,
         return
     at = [([], []) for _ in names]    # per position: the guards, the pairs it completes
     early = [[] for _ in names]       # per position: fact-table guards it occurs in
+    derived = [[] for _ in names]     # per position: derived guards it occurs in, before their last
     closed = []                       # guards with no variable: checked once
     variables = set(names)
     for g in guards or ():
@@ -65,6 +66,14 @@ def _substitutions(vars_, distinct, guards, sig: Signature,
             for i in vs:
                 early[i].append(g)
         elif vs:
+            # a derived guard (a bwd with rules) is answered exactly at its
+            # last variable, as before, and also narrows each earlier
+            # position it names from its own answers (the later variables
+            # free): a prefix none of its answers can complete is never
+            # extended. offer.llp's local_offer(E, K, Q, L, C) walked
+            # deed x class x quality x level before one query per prefix.
+            for i in vs[:-1]:
+                derived[i].append(g)
             at[vs[-1]][0].append(g)
         else:
             closed.append(g)
@@ -89,6 +98,18 @@ def _substitutions(vars_, distinct, guards, sig: Signature,
                 vals = memo[key] = horn.fact_table(g[0]).values(
                     g[1], v, variables, subst)
             dom = [c for c in dom if c in vals]
+        for g in derived[i]:
+            key = ("derived", g, v, tuple(subst.get(a) for a in g[1]))
+            if key not in memo:
+                q = tuple("?" + a if a in pos and a not in subst
+                          else subst.get(a, a) for a in g[1])
+                try:
+                    memo[key] = {s[v] for s in horn.solutions([(g[0], q)])}
+                except HornNonground:
+                    memo[key] = None
+            vals = memo[key]
+            if vals is not None:
+                dom = [c for c in dom if c in vals]
         checks = []
         for g in gs:
             vals = _values(horn, g, v, subst, memo)

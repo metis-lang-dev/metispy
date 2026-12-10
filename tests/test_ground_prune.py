@@ -119,3 +119,47 @@ def test_the_candidate_index_follows_a_new_table(tmp_path):
     assert tbl is not old and r._candidates() == full and r.__dict__["_cidx"][0] is tbl   # the reload's table, indexed
     tbl.append(("clause", r.stage, tbl[full[0][0]][2]))          # grown in place: indexed again
     assert r._candidates()[-1][0] == len(tbl) - 1
+
+
+DERIVED = """catalog derived_prune 1.
+layers (dyn).
+stages (act).
+type thing {a b c d e f}.
+type place {p q r s t u}.
+namespace w produce (dyn).
+bwd at(thing, place).
+bwd near(place, place).
+bwd hop(thing, place, place).
+pred go(thing, place) : w.
+pred moved(thing, place) : w.
+at(a, p). at(b, q). at(c, q).
+near(p, q). near(q, r).
+hop(X, P, Q) :- at(X, P), near(P, Q).
+stage act {
+  %% three variables bound by one derived guard
+  jump [dyn] : go(T, P) * $hop(T, P, Q) -o moved(T, Q).
+}
+"""
+
+
+def test_a_derived_guard_narrows_each_variable_it_names():
+    """A derived guard (a bwd with rules) narrows every variable it names, not only its last
+    (offer.llp's local_offer(E, K, Q, L, C) walked deed x class x quality x level before one query
+    per prefix: 26 s of the whole world's 37): the same clauses as the full product, and no query
+    for the last variable after a prefix none of the guard's answers has."""
+    cat = compile_catalog(parse(DERIVED)).catalog
+    assert _clauses(cat, ground._substitutions) == _clauses(cat, _reference)
+    from metis.kernel import horn as hornmod
+    asked, old = [], hornmod.HornDB.solutions
+
+    def counting(self, goals):
+        asked.append(goals[0][1])
+        return old(self, goals)
+    hornmod.HornDB.solutions = counting
+    try:
+        names = [n for _, n, *_ in _clauses(cat, ground._substitutions)]
+    finally:
+        hornmod.HornDB.solutions = old
+    assert names == ["jump[T=a,P=p,Q=q]", "jump[T=b,P=q,Q=r]", "jump[T=c,P=q,Q=r]"]
+    last = [q for q in asked if q[0][0] != "?" and q[1][0] != "?" and q[2][0] == "?"]
+    assert sorted({q[:2] for q in last}) == [("a", "p"), ("b", "q"), ("c", "q")]   # control: 6 x 6 prefixes before
