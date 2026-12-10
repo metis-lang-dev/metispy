@@ -12,7 +12,7 @@ import os
 from typing import List, Optional
 
 from .clause import Clause, Link
-from .horn import HornDB, HornNonground
+from .horn import HornBudget, HornDB, HornNonground
 from .program import Program
 from .schema import ClauseSchema, LinkSchema, Signature, ground_atom, \
     multiset
@@ -31,6 +31,9 @@ def _values(horn: HornDB, g, v, subst, memo):
         except HornNonground:
             memo[key] = None
     return memo[key]
+
+
+DERIVED_BUDGET = 200_000   # resolution steps a derived guard's narrowing query may take (metisc's derived_budget)
 
 
 def _substitutions(vars_, distinct, guards, sig: Signature,
@@ -101,12 +104,22 @@ def _substitutions(vars_, distinct, guards, sig: Signature,
         for g in derived[i]:
             key = ("derived", g, v, tuple(subst.get(a) for a in g[1]))
             if key not in memo:
-                q = tuple("?" + a if a in pos and a not in subst
-                          else subst.get(a, a) for a in g[1])
-                try:
-                    memo[key] = {s[v] for s in horn.solutions([(g[0], q)])}
-                except HornNonground:
-                    memo[key] = None
+                memo[key] = None
+                if g[0] not in horn.gave_up:
+                    q = tuple("?" + a if a in pos and a not in subst
+                              else subst.get(a, a) for a in g[1])
+                    # bounded: an open query on a cyclic relation leaves the
+                    # variant table for plain SLD (exponential to its depth);
+                    # past the budget the guard narrows nothing, never again
+                    horn._budget = horn._fresh + DERIVED_BUDGET
+                    try:
+                        memo[key] = {s[v] for s in horn.solutions([(g[0], q)])}
+                    except HornNonground:
+                        pass
+                    except HornBudget:
+                        horn.gave_up.add(g[0])
+                    finally:
+                        horn._budget = None
             vals = memo[key]
             if vals is not None:
                 dom = [c for c in dom if c in vals]

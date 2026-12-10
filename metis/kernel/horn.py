@@ -107,7 +107,14 @@ class FactTable:
         return out
 
 
+class HornBudget(Exception):
+    """A query passed the resolution steps it was given (HornDB.budget): the
+    grounder's narrowing of a derived guard gives up and enumerates the type."""
+
+
 class HornDB:
+    _budget = None      # a bound on _fresh while a narrowing query runs (ground.py); None else
+
     def __init__(self, clauses):
         self.by_pred: Dict[str, list] = {}
         for c in clauses:
@@ -116,6 +123,13 @@ class HornDB:
         self._table: Dict[Pattern, list] = {}   # complete variants
         self._active: set = set()                # variants being tabled
         self._facts: Dict[str, Optional["FactTable"]] = {}
+        self.gave_up: set = set()                # preds whose narrowing passed the budget
+
+    def _tick(self):
+        """One resolution step (a clause renamed, an answer replayed)."""
+        self._fresh += 1
+        if self._budget is not None and self._fresh > self._budget:
+            raise HornBudget(self._fresh)
 
     def fact_table(self, pred: str) -> Optional["FactTable"]:
         """The predicate's rows when it is defined by ground facts only (no
@@ -149,7 +163,7 @@ class HornDB:
     def _rename(self, cl: HornClause) -> HornClause:
         if not cl.vars:
             return cl
-        self._fresh += 1
+        self._tick()
         m = {v: f"?{v}@{self._fresh}" for v in cl.vars}
         r = lambda p: (p[0], tuple(m.get(a, a) for a in p[1]))
         return HornClause(cl.name, r(cl.head),
@@ -237,7 +251,7 @@ class HornDB:
                 return
             answers = self._complete(g, key)
         for ans in answers:
-            self._fresh += 1
+            self._tick()
             inst = tuple(f"{a}@{self._fresh}" if a.startswith("?")
                          else a for a in ans)
             s2 = self._unify((g[0], inst), g, subst)
