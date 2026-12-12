@@ -163,3 +163,32 @@ def test_a_derived_guard_narrows_each_variable_it_names():
     assert names == ["jump[T=a,P=p,Q=q]", "jump[T=b,P=q,Q=r]", "jump[T=c,P=q,Q=r]"]
     last = [q for q in asked if q[0][0] != "?" and q[1][0] != "?" and q[2][0] == "?"]
     assert sorted({q[:2] for q in last}) == [("a", "p"), ("b", "q"), ("c", "q")]   # control: 6 x 6 prefixes before
+
+
+def test_a_guard_on_a_predicate_with_no_fact_grounds_nothing():
+    """A declared bwd predicate with no fact (an instance of a lifted domain whose table is empty: a home with no
+    device) fails every guard on it, as metisc grounds it: the rule has no event, and the rest ground as before.
+    The fact table's per-position index is empty then, and a bound argument indexed into it (IndexError)."""
+    src = """catalog nofact 1.
+layers (dyn).
+stages (act).
+type thing {a b}.
+type place {p q}.
+namespace w produce (dyn).
+bwd at(thing, place).
+bwd here(thing).
+pred go(thing) : w.
+pred moved(thing) : w.
+here(a).
+stage act {
+  %% the guard's place is a constant: a bound position of an empty table
+  to_p [dyn] : go(T) * at(T, p) -o moved(T).
+  %% the guard's variables are all free
+  anywhere [dyn] : go(T) * at(T, P) -o moved(T).
+  %% a predicate that has its fact
+  stays [dyn] : go(T) * here(T) -o moved(T).
+}
+"""
+    prog = compile_catalog(parse(src)).catalog.ground({})
+    names = [c.name for cl in prog.stages.values() for c in cl]
+    assert names == ["stays[T=a]"], names

@@ -73,6 +73,8 @@ class FactTable:
         """The shortest index list among the bound positions ({position:
         constant}); None when nothing is bound (all rows)."""
         best = None
+        if not self.rows:
+            return () if bound else None    # a declared predicate with no fact: nothing agrees (no index to read)
         for i, c in bound.items():
             ids = self.at[i].get(c, ())
             if best is None or len(ids) < len(best):
