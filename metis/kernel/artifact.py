@@ -113,6 +113,8 @@ def rule_lines(files: Sequence[Path]) -> dict:
             if isinstance(d, ast.Stage):
                 for r in d.rules:
                     out[r.name] = _words(r.doc)
+            elif isinstance(d, ast.LinkDecl):  # a qui rule speaks its %% line too (a host narrates what fired)
+                out[d.name] = _words(d.doc)
     return out
 
 
