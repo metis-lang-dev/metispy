@@ -23,7 +23,7 @@ replaces), its {P}/{T} slots bound from the event in display names
 `log` numbers it.
 """
 from .fragments import bind_line, words
-from .reply import reply
+from .reply import reply, NOT_DONE
 
 
 def doc_reason(doc):
@@ -82,6 +82,7 @@ class Replier:
         # first outcome of its rule that no running task's act claims
         answered = cmd is None or any(atom_args(a)[1] == cmd[1] and atom_args(a)[0] in self.outcomes
                                       for a in ev.produce)
+        unasked = None  # a not-done outcome with no request to answer (a host's failure after the call was answered)
         for a in sorted(ev.produce):
             pred, act = atom_args(a)
             status = self.outcomes.get(pred)
@@ -94,20 +95,27 @@ class Replier:
             elif not answered:
                 iid, answered = cmd[0], True
             else:
+                if status in NOT_DONE and unasked is None:
+                    unasked = status
                 continue
             if status == "progress":
                 self.tasks[act] = iid
             elif self.tasks.get(act) == iid:
                 del self.tasks[act]
             f = {"id": iid, "status": status, "ref": ref, "text": said}
-            if status in ("refused", "expired", "failed", "cancelled"):
+            if status in NOT_DONE:
                 f["reason"] = doc_reason(doc)
             if status == "refused":
                 f["alternatives"] = list(self.alternatives(base, counts)) if self.alternatives else []
                 f["blocker"] = self.blocker(ev)
             out.append(reply(self.domain, "result", **f))
         if not out:
-            out.append(reply(self.domain, "event", ref=ref, text=said, counts=self.counts(counts)))
+            f = {"ref": ref, "text": said, "counts": self.counts(counts)}
+            if unasked:
+                # it answers nobody, and it is still that outcome: whatever tells it says not done, never noticed. A
+                # done with no request stays an event: done tells that something asked was done.
+                f["status"], f["reason"] = unasked, doc_reason(doc)
+            out.append(reply(self.domain, "event", **f))
         return out
 
     def blocker(self, ev):

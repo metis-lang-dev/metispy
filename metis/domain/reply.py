@@ -19,7 +19,7 @@ BASE = ("domain", "kind", "ref", "text", "voice")
 KINDS = {
     "result": ("id", "status", "reason", "alternatives", "blocker"),
     "read": ("tool", "output"),
-    "event": ("counts",),
+    "event": ("counts", "status", "reason"),  # status: a not-done outcome no request asked for
     # over: the day's end (episode_over); unsettled: the beat stopped at its step
     # cap, no quiescence — [[rule, times], …] that kept firing (BEAT_STEPS)
     "quiescence": ("goal_pending", "over", "unsettled"),
@@ -43,6 +43,9 @@ KINDS = {
 STATUS = ("accepted", "admitted", "admitted+notice", "applied", "done", "refused",
           "expired", "progress", "failed", "cancelled")
 
+# the outcomes that say what was not done: an event that produces one, answering no request, carries it as its status
+NOT_DONE = ("refused", "expired", "failed", "cancelled")
+
 ANSWER_KINDS = ("explains", "missing", "noise", "unexplained", "answer")
 
 FIELDS = set(BASE).union(*KINDS.values())
@@ -58,6 +61,8 @@ def reply(domain, kind, **fields):
         raise ValueError("reply: %s has no field(s) %s" % (kind, ", ".join(sorted(bad))))
     if kind == "result" and fields.get("status") not in STATUS:
         raise ValueError("reply: no status %r" % fields.get("status"))
+    if kind == "event" and fields.get("status") is not None and fields["status"] not in NOT_DONE:
+        raise ValueError("reply: an event's status is a not-done outcome, not %r" % fields["status"])
     if kind == "consult" and fields.get("answer_kind") not in ANSWER_KINDS:
         raise ValueError("reply: no answer_kind %r" % fields.get("answer_kind"))
     out = {"domain": domain, "kind": kind}
