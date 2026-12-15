@@ -91,9 +91,11 @@ def wrong_rows(interfaces, clauses, tree: Tree, sigs):
             return sum(1 for _ in db.solutions((goal,)))
         return int(db.derivable(goal))
     out = []
-    for name, top, preds, ones in interfaces:
-        at = [(p, position(tree, top, sigs[p]), len(sigs[p]), p in ones)
-              for p in preds]
+    for name, top, preds, marks in interfaces:
+        asked = dict(marks)
+        at = [(p, position(tree, top, sigs[p]), len(sigs[p]),
+               asked.get(p) == "one")
+              for p in preds if asked.get(p) != "may"]
         for t, entry in tree.items():
             if under(tree, t, top):
                 out.extend((name, top, t, c, p, got)

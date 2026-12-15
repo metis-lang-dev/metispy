@@ -669,7 +669,7 @@ def compile_catalog(cat: ast.Catalog,
                     f"over {d.type}",
                     (("interface", d.name), ("pred", q), ("type", d.type)))
         interfaces.append((d.name, d.type, tuple(fit),
-                           tuple(q for q in d.ones if q in fit)))
+                           tuple(m for m in d.marks if m[0] in fit)))
 
     def type_atoms(emit, atoms):
         """An `X : t` premise names a declared type."""

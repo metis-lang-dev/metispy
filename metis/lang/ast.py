@@ -177,11 +177,11 @@ class InvariantDecl:
 class InterfaceDecl:
     """`interface NAME (type) : p q.`: each type under `type` has rows
     of the static predicates p and q; exactly one, of those written
-    `one p` (spec 21 §4)."""
+    `one p`; or none, of those written `may p` (spec 21 §4)."""
     name: str
     type: str
     preds: Tuple[str, ...]
-    ones: Tuple[str, ...] = ()
+    marks: Tuple[Tuple[str, str], ...] = ()
     line: int = field(default=0, compare=False, repr=False)
     col: int = field(default=0, compare=False, repr=False)
     file: str = field(default="", compare=False, repr=False)
@@ -318,7 +318,9 @@ def decl_line(d) -> str:
     if isinstance(d, InvariantDecl):
         return f"invariant {d.name} ({' '.join(d.members)}) : {d.total}."
     if isinstance(d, InterfaceDecl):
-        ps = " ".join(f"one {q}" if q in d.ones else q for q in d.preds)
+        marks = dict(d.marks)
+        ps = " ".join(f"{marks[q]} {q}" if q in marks else q
+                      for q in d.preds)
         return f"interface {d.name} ({d.type}) : {ps}."
     if isinstance(d, PortDecl):
         a = "" if not d.args else f"({','.join(d.args)})"
