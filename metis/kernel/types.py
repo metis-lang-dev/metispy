@@ -77,6 +77,32 @@ def static_world(clauses: List[HornClause], tree: Tree,
         for p in named for c in members(tree, p[1:], own)]
 
 
+def per_kind(tree: Tree, at: int, found) -> int:
+    """How many rows a member has, counted per kind of thing they are over
+    (metisc interfaces.ml rows_of): a row whose other cells name members yet
+    to come (`*t`) is one row for each type under t, and a row over t and
+    one over a type under it are one row for a member of the latter."""
+    found = sorted(set(found))
+
+    def kinds(r):
+        return [x[1:] for j, x in enumerate(r)
+                if j != at and str(x).startswith("*")]
+    ts = sorted({t for r in found for t in kinds(r)})
+    if not ts:
+        return len(found)
+    return max(len({tuple(star(k) if j != at and str(x).startswith("*")
+                          else x for j, x in enumerate(r))
+                    for r in found if all(under(tree, k, t) for t in kinds(r))})
+               for k in ts)
+
+
+def based(tree: Tree, top: str, t: str, c: str, n: int) -> bool:
+    """A type with no rows of its own, its members arriving in the types
+    under it, which have them: the interface's own type, or any under it
+    with types under it (metisc interfaces.ml based)."""
+    return n == 0 and c == star(t) and (t == top or bool(children(tree, t)))
+
+
 def wrong_rows(interfaces, clauses, tree: Tree, sigs):
     """What has not the rows an interface asks for: (interface, its type,
     the type, a constant or `*type`, the predicate, how many rows): none,
@@ -88,7 +114,9 @@ def wrong_rows(interfaces, clauses, tree: Tree, sigs):
     def rows(p, i, n, c, one):
         goal = (p, tuple(c if k == i else f"?{k}" for k in range(n)))
         if one:
-            return sum(1 for _ in db.solutions((goal,)))
+            return per_kind(tree, i, [tuple(sub[str(k)] if k != i else c
+                                            for k in range(n))
+                                      for sub in db.solutions((goal,))])
         return int(db.derivable(goal))
     out = []
     for name, top, preds, marks in interfaces:
@@ -101,5 +129,6 @@ def wrong_rows(interfaces, clauses, tree: Tree, sigs):
                 out.extend((name, top, t, c, p, got)
                            for c in with_stars(t, entry)
                            for p, i, n, one in at
-                           if (got := rows(p, i, n, c, one)) != 1)
+                           if (got := rows(p, i, n, c, one)) != 1
+                           and not based(tree, top, t, c, got))
     return out

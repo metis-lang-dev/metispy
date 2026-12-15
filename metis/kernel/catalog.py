@@ -183,7 +183,8 @@ class Catalog:
         """interface-incomplete and interface-many (spec 21 §4): one finding
         per type or constant and static predicate it gives no row of, or
         more than the one asked for. The interface's own type may lack
-        them: it is a base, no member arrives in it."""
+        them, and so may a type under it with types under it: it is a
+        base, no member arrives in it."""
         from .typing import _emit
         f: List[str] = []
         horn = [e.payload for e in self.entries if e.kind == "horn"]
@@ -200,8 +201,6 @@ class Catalog:
                       f"asked for",
                       self.srcs.get(f"type/{t}"),
                       about + (("rows", str(n)),))
-                continue
-            if c == star(top):
                 continue
             _emit(f, diags, "interface-incomplete",
                   f"interface {name}: type '{t}' gives no row of {p}"

@@ -66,6 +66,13 @@ def test_refused_as_written(f):
     assert any(want in d.text for d in diagnose(f))
 
 
+def test_one_verb_over_a_base_of_two_kinds_is_one_row_for_each():
+    """corpus/types/devices.llp: `on` over ha_device is one `does` for a lamp
+    and one for a dehumidifier; ha_device, with no class, is a base."""
+    assert not [d.text for d in diagnose(TYPES / "devices.llp")
+                if d.code.startswith("interface")]
+
+
 def test_an_agent_that_says_nothing_of_its_acts_is_refused():
     f = DESK / "forgot.llp"
     want = f.read_text().splitlines()[0].removeprefix("% refused: ")
