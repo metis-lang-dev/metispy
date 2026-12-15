@@ -247,6 +247,31 @@ class Catalog:
             raise CatalogError(f, diags)
         return self
 
+    # -- the prune (metis-lang spec 21 §11) -------------------------------
+
+    def pruned(self, dead) -> "Catalog":
+        """This catalog without the members `dead`: out of every type's
+        constants and the tree, and every Horn row naming one dropped
+        (metisc src/prune.ml `drop`). What the image's sidecar lists as
+        "pruned", so a member grounded here from source is the program the
+        image linked. The rules never name one (the prune keeps those)."""
+        import dataclasses
+        dead = set(dead)
+        if not dead:
+            return self
+
+        def bad(p):
+            return any(a in dead for a in p[1])
+        sig = Signature({t: [m for m in ms if m not in dead]
+                         for t, ms in self.sig.types.items()})
+        tree = {t: (p, o, [m for m in ms if m not in dead])
+                for t, (p, o, ms) in self.tree.items()}
+        entries = [e for e in self.entries
+                   if not (isinstance(e.payload, HornClause)
+                           and (bad(e.payload.head)
+                                or any(bad(b) for b in e.payload.body)))]
+        return dataclasses.replace(self, sig=sig, tree=tree, entries=entries)
+
     # -- admission (containment by construction) -------------------------
 
     def admit(self, pack: "Catalog") -> "Catalog":

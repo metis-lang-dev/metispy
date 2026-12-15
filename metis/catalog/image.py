@@ -180,16 +180,19 @@ def unuse(img=None):
         USED.pop(n, None)
 
 
-def program_key(dom):
+def program_key(dom, pruned=None):
     """The program key of a package's served program (Domain.serves(): the program, then what extends it;
     grounded at its #init): what a bundle's sidecar keys and the image's wire_key holds (metis.kernel.artifact)."""
     from metis.kernel import artifact
     from metis.kernel.nets import program_key as key
     files = dom.serves()
     if dom.manifest.get("carried") == "rules":
+        given = None
+        if pruned if pruned is not None else artifact.pruned_of(Path(dom.dir) / "domain.yaml"):
+            given = artifact.served_doc(Path(files[0]), files[1:], Path(dom.dir) / "domain.yaml", pruned)[1].get("given")
         return artifact.rules_key(artifact.rules(Path(files[0]), [Path(f) for f in files[1:]],
-                                                 Path(dom.dir) / "domain.yaml"))
-    doc, case, _ = artifact.served_doc(Path(files[0]), files[1:], Path(dom.dir) / "domain.yaml")
+                                                 Path(dom.dir) / "domain.yaml", given))
+    doc, case, _ = artifact.served_doc(Path(files[0]), files[1:], Path(dom.dir) / "domain.yaml", pruned)
     return key(doc.catalog.ground(dict(case["init"])))
 
 
@@ -207,7 +210,8 @@ def key_mismatches(img, get=None):
         if want is not None and Path(dom.dir).resolve() != want:
             out.append((m["name"], str(want), "dir %s" % Path(dom.dir).resolve()))
             continue
-        k = program_key(dom)
+        side = img.bundle(m["name"]) / "sidecar.json"   # what the link pruned from it (spec 21 §11)
+        k = program_key(dom, json.loads(side.read_text()).get("pruned") if side.is_file() else None)
         if k != m.get("wire_key"):
             out.append((m["name"], m.get("wire_key"), k))
     return out

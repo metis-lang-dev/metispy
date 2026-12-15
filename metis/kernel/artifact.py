@@ -75,7 +75,23 @@ from typing import List, Optional, Sequence
 FORMAT = "metis-sidecar/1"
 
 
-def served_doc(program: Path, extensions: Sequence[Path] = (), manifest=None):
+def pruned_of(manifest) -> list:
+    """What the image dropped from a member (metis-lang spec 21 §11): the
+    manifest's own "pruned" when it is a dict (a member as an image gives
+    it), else the "pruned" of the sidecar.json beside a domain.yaml (a
+    generated member, whose package is its bundle); none for a package's
+    source."""
+    if manifest is None:
+        return []
+    if isinstance(manifest, dict):
+        return list(manifest.get("pruned") or [])
+    side = Path(manifest).parent / "sidecar.json"
+    if not side.is_file():
+        return []
+    return list(json.loads(side.read_text()).get("pruned") or [])
+
+
+def served_doc(program: Path, extensions: Sequence[Path] = (), manifest=None, pruned=None):
     """(doc, case, text): the program compiled with its includes, every
     extension compiled against the world so far and admitted over it,
     the ports merged — the loop's gate → accept chain, structurally (the
@@ -97,7 +113,18 @@ def served_doc(program: Path, extensions: Sequence[Path] = (), manifest=None):
         doc = replace(doc, catalog=doc.catalog.admit(ext.catalog),
                       ports=merge_ports(doc.ports, ext.ports))
     case = embedded_case(text)
-    return peopled(doc, case), case, text
+    doc = peopled(doc, case)
+    # the prune (spec 21 §11): what the image dropped, dropped here too, so
+    # the program is the one the image linked. case["given"] says it to
+    # metisc: of the type that declares each, the members that are left
+    dead = sorted(set(pruned_of(manifest) if pruned is None else pruned))
+    if dead:
+        tree = doc.catalog.tree
+        decl = {m: t for t, (_, _, ms) in tree.items() for m in ms}
+        doc = replace(doc, catalog=doc.catalog.pruned(dead))
+        case = dict(case, pruned=dead, given={
+            t: list(doc.catalog.sig.types[t]) for t in sorted({decl[m] for m in dead if m in decl})})
+    return doc, case, text
 
 
 def rule_lines(files: Sequence[Path]) -> dict:
@@ -155,7 +182,7 @@ def sidecar(program: Path, extensions: Sequence[Path], doc, case, prog,
             "cards": offered,
             "queries": list(case["queries"]),
             "script": script(shell, extensions),
-            "ir": ir}
+            "ir": ir, **({"pruned": case["pruned"]} if case.get("pruned") else {})}
 
 
 def ir_lines(doc, case, prog) -> List[str]:
@@ -180,7 +207,7 @@ def metisc() -> Optional[str]:
     return shutil.which("metisc")
 
 
-def rules(program: Path, extensions: Sequence[Path], manifest=None) -> str:
+def rules(program: Path, extensions: Sequence[Path], manifest=None, given=None) -> str:
     """rules.wire of a program carried as its rules (metis-lang spec 21 §5), which metisc alone writes: an error where
     there is none, for the key of such a program is the key of these lines."""
     import subprocess
@@ -193,6 +220,8 @@ def rules(program: Path, extensions: Sequence[Path], manifest=None) -> str:
         cmd += ["--extension", str(e)]
     if manifest is not None and not isinstance(manifest, dict):
         cmd += ["--manifest", str(manifest)]
+    for t, ms in (given or {}).items():   # what the image pruned (served_doc's case["given"]): spec 21 §11
+        cmd += ["--given", f"{t}={','.join(ms)}"]
     r = subprocess.run(cmd, capture_output=True, text=True, env=metisc_env())
     if r.returncode != 0:
         raise RuntimeError(f"metisc --rules {Path(program).name}: exit {r.returncode}: "
@@ -212,7 +241,7 @@ def rules_key(text: str) -> str:
     return hashlib.sha256(("\n".join(body + [f"init-stage {stage}"] + counts) + "\n").encode()).hexdigest()
 
 
-def wire(program: Path, extensions: Sequence[Path], doc, prog, steps, manifest=None):
+def wire(program: Path, extensions: Sequence[Path], doc, prog, steps, manifest=None, given=None):
     """(ground.wire text, who made it): `metisc --wire` when metisc is
     there — the compiler the bundle points at (bundle-compiler s-3985caf6);
     a metisc that fails is an error, never covered — else metispy's
@@ -227,6 +256,8 @@ def wire(program: Path, extensions: Sequence[Path], doc, prog, steps, manifest=N
             cmd += ["--extension", str(e)]
         if manifest is not None and not isinstance(manifest, dict):
             cmd += ["--manifest", str(manifest)]
+        for t, ms in (given or {}).items():
+            cmd += ["--given", f"{t}={','.join(ms)}"]
         from metis.catalog import metisc_env
         r = subprocess.run(cmd, capture_output=True, text=True, env=metisc_env())   # the same includes: metisc's own standard units
         if r.returncode != 0:
@@ -250,7 +281,7 @@ def build(program: Path, extensions: Sequence[Path] = (), with_ir=False,
     from metis.lang.repl_api import tools_json
     doc, case, _ = served_doc(program, extensions, manifest)
     prog = doc.catalog.ground(dict(case["init"]))
-    text, by = wire(program, extensions, doc, prog, case["steps"], manifest)
+    text, by = wire(program, extensions, doc, prog, case["steps"], manifest, case.get("given"))
     if report is not None:
         report["wire_by"] = by
     files = {"ground.wire": text}
