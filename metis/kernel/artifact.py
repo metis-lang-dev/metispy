@@ -85,7 +85,7 @@ def served_doc(program: Path, extensions: Sequence[Path] = (), manifest=None):
     join the program's (metis-lang spec/16 amendment 1)."""
     from metis.lang.compiler import (compile_catalog, load_llp,
                                      merge_ports, resolve_includes)
-    from metis.lang.directives import embedded_case
+    from metis.lang.directives import embedded_case, peopled
     from metis.lang.levels import with_levels
     from metis.lang.parser import parse
     program = Path(program)
@@ -96,7 +96,8 @@ def served_doc(program: Path, extensions: Sequence[Path] = (), manifest=None):
         ext = load_llp(str(p), base=doc)
         doc = replace(doc, catalog=doc.catalog.admit(ext.catalog),
                       ports=merge_ports(doc.ports, ext.ports))
-    return doc, embedded_case(text), text
+    case = embedded_case(text)
+    return peopled(doc, case), case, text
 
 
 def rule_lines(files: Sequence[Path]) -> dict:
@@ -147,7 +148,7 @@ def sidecar(program: Path, extensions: Sequence[Path], doc, case, prog,
             "catalog": doc.catalog.name,
             "key": program_key(prog),
             "extensions": [Path(p).name for p in extensions],
-            "init": dict(case["init"]),
+            "init": doc.catalog.start(case["init"]),
             "steps": case["steps"],
             "stages": list(prog.stage_names),
             "events": events,

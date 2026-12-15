@@ -1,0 +1,99 @@
+"""The type tree (metis-lang spec 21): subtypes, types whose members
+arrive at run time, and the interfaces a type must implement. Mirrors
+metisc's catalog.ml and interfaces.ml.
+
+A tree is {type: (parent or None, open?, its own constants)}, in
+declaration order, which is semantic: a type's members are its own
+constants, then each subtype's."""
+
+from typing import Dict, List, Optional, Tuple
+
+from .horn import HornClause, HornDB
+
+Tree = Dict[str, Tuple[Optional[str], bool, List[str]]]
+
+
+def is_type_atom(pred: str) -> bool:
+    """`X : lamp` is an atom of the reserved static predicate ":lamp"."""
+    return pred[:1] == ":"
+
+
+def star(t: str) -> str:
+    """What a static row calls every run-time member of t."""
+    return "*" + t
+
+
+def with_stars(t, entry):
+    parent, opened, consts = entry
+    return list(consts) + ([star(t)] if opened else [])
+
+
+def own_only(t, entry):
+    return list(entry[2])
+
+
+def children(tree: Tree, t: str) -> List[str]:
+    return [n for n, (p, _, _) in tree.items() if p == t]
+
+
+def members(tree: Tree, t: str, own=own_only) -> List[str]:
+    out = dict.fromkeys(own(t, tree[t]) if t in tree else ())
+    for c in children(tree, t):
+        out.update(dict.fromkeys(members(tree, c, own)))
+    return list(out)
+
+
+def under(tree: Tree, a: str, b: str) -> bool:
+    """Every member of a is one of b."""
+    while a != b:
+        a = tree[a][0] if a in tree else None
+        if a is None:
+            return False
+    return True
+
+
+def is_open(tree: Tree, t: str) -> bool:
+    """Members may arrive at run time: in t or in a type under it."""
+    return (t in tree and tree[t][1]) \
+        or any(is_open(tree, c) for c in children(tree, t))
+
+
+def position(tree: Tree, t: str, sig) -> Optional[int]:
+    """Where a signature takes a member of t."""
+    for i, a in enumerate(sig):
+        if under(tree, a, t) or under(tree, t, a):
+            return i
+    return None
+
+
+def static_world(clauses: List[HornClause], tree: Tree,
+                 own=own_only) -> List[HornClause]:
+    """The static clauses, and a fact `:t(c)` for each member of a type
+    that an `X : t` premise names."""
+    named = sorted({b[0] for c in clauses for b in c.body
+                    if is_type_atom(b[0])})
+    return list(clauses) + [
+        HornClause(f"{p}({c})", (p, (c,)))
+        for p in named for c in members(tree, p[1:], own)]
+
+
+def missing(interfaces, clauses, tree: Tree, sigs):
+    """What lacks a row: (interface, its type, the type, a constant or
+    `*type`, the predicate), in metisc's order."""
+    if not interfaces:
+        return []
+    db = HornDB(static_world(clauses, tree, with_stars))
+
+    def has(p, i, n, c):
+        return db.derivable(
+            (p, tuple(c if k == i else f"?{k}" for k in range(n))))
+    out = []
+    for name, top, preds in interfaces:
+        at = [(p, position(tree, top, sigs[p]), len(sigs[p]))
+              for p in preds]
+        for t, entry in tree.items():
+            if under(tree, t, top):
+                out.extend((name, top, t, c, p)
+                           for c in with_stars(t, entry)
+                           for p, i, n in at if not has(p, i, n, c))
+    return out

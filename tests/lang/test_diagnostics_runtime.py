@@ -42,6 +42,7 @@ COVERED = {
     "reads-undeclared": "test_reads_undeclared_rides_the_exception",
     "llm-endpoint": "test_llm_endpoint_note",
     "invariant-init": "test_invariant_init_on_the_shell_lint",
+    "type-open": "test_an_open_type_is_not_grounded",
 }
 
 
@@ -219,3 +220,13 @@ stage act {
     out = capsys.readouterr().out
     assert "error invariant-init (invariant/mode)" in out
     assert "it holds 2" in out
+
+
+def test_an_open_type_is_not_grounded():
+    import pytest
+    from metis.kernel import CatalogError
+    from metis.lang.compiler import load_llp
+    with pytest.raises(CatalogError) as e:
+        load_llp(CORPUS / "types/home.llp").catalog.ground({})
+    assert {d.code for d in e.value.diagnostics} == {"type-open"}
+    assert "type 'room' is open" in str(e.value)

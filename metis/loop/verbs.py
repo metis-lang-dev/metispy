@@ -252,7 +252,7 @@ class LoopVerbs:
             self.case["init"] = dict(init)
             adopted["init"] = dict(init)
             if not any(n > 0 for n in getattr(self, "counts", {}).values()):
-                self.counts = dict(init)       # the born world starts here
+                self.counts = self.doc.catalog.start(init)   # the born world starts here
                 if hasattr(self, "_rebase"):
                     self._rebase()
         if case["steps"] and not self.case["steps"]:

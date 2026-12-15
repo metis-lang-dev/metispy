@@ -61,6 +61,9 @@ seed N              reseed the sampler
 undo                back one mutating command
 reset               back to the file's #init directives
 reload              re-read + recompile the file; state carries over
+member TYPE NAME…   members arrive in an open type (`type t open.`);
+                    `member TYPE ~NAME` leaves, once the state holds no
+                    atom over it; bare: the open types and their members
 edit [RULE]         open the file (VS Code terminal: `code`; else
                     $VISUAL/$EDITOR, reloading on exit; else
                     xdg-open), at RULE's line if given
@@ -435,6 +438,17 @@ class Repl(PlanVerbs, LoopVerbs, Cmd):
         text, doc, case = self._compile()
         # ports bind BEFORE anything is committed: an unbound port
         # refuses to serve (initial) / keeps the old catalog (reload)
+        # an open type (spec 21) has the members `member` said, else the
+        # file's `#member`s; a type the new text lacks, closes or
+        # declares the name in loses them
+        tree = doc.catalog.tree
+        if any(opened for _, opened, _ in tree.values()):
+            here = {c for _, _, cs in tree.values() for c in cs}
+            doc.catalog.given = {
+                t: [m for m in ms if m not in here]
+                for t, ms in self.__dict__.get("_given",
+                                               case["members"]).items()
+                if t in tree and tree[t][1]}
         self._bind(doc, case, initial=initial)
         # a new world: the old world's runtime notes no longer speak
         self.__dict__["notes"] = []
@@ -470,9 +484,9 @@ class Repl(PlanVerbs, LoopVerbs, Cmd):
         if initial or was_lifted or self.stage not in (
                 list(self.prog.stages) + [DONE]):
             self.stage = self.prog.init_stage
-            self.counts = dict(case["init"])
+            self.counts = doc.catalog.start(case["init"])
             self._rebase()
-        self.atoms = set(self.case["init"])
+        self.atoms = set(doc.catalog.start(case["init"]))
         for _, _, ev in self.events_tbl:
             self.atoms |= set(ev.consume) | set(ev.produce) \
                 | set(ev.persist)
@@ -493,7 +507,7 @@ class Repl(PlanVerbs, LoopVerbs, Cmd):
         self._ship_pending_notch()
         if self.stage not in (list(self.prog.stages) + [DONE]):
             self.stage = self.prog.init_stage
-            self.counts = dict(self.case["init"])
+            self.counts = catalog.start(self.case["init"])
             self._rebase()
         for _, _, ev in self.events_tbl:
             self.atoms |= set(ev.consume) | set(ev.produce) \
@@ -1958,7 +1972,7 @@ class Repl(PlanVerbs, LoopVerbs, Cmd):
         """back to the file's #init directives"""
         self._mark()
         self.stage = self.prog.init_stage
-        self.counts = dict(self.case["init"])
+        self.counts = self.doc.catalog.start(self.case["init"])
         self.masks = set()
         self._rebase()
         if self.plugin is not None:   # the env returns to as attached
@@ -1993,6 +2007,59 @@ class Repl(PlanVerbs, LoopVerbs, Cmd):
         self._say(f"reloaded {self.path.name} ({what} "
                   f"{self.key[:12]}…); "
                   f"stage {self.stage} | {_fmt_counts(self.counts)}")
+
+    def do_member(self, arg):
+        """members of the open types: `member TYPE NAME…`, `member TYPE ~NAME`"""
+        cat = self.doc.catalog
+        if cat.given is None:
+            self._say("no open type: each type is its declared constants")
+            return
+        words = arg.split()
+        if not words:
+            for t, (_, opened, own) in cat.tree.items():
+                if opened:
+                    ms = [*own, *cat.given.get(t, ())]
+                    self._say(f"{t}: {' '.join(ms) or '(none)'}")
+            return
+        t, names = words[0], words[1:]
+        brought = cat.start(self.case["init"])     # what the members came with
+        given = {k: list(v) for k, v in cat.given.items()}
+        for n in names:
+            name = n.lstrip("~")
+            if not re.fullmatch(r"[a-z0-9][A-Za-z0-9_-]*", name):
+                self._say(f"member: '{name}' is no constant")
+                return
+            if not n.startswith("~"):
+                given.setdefault(t, []).append(name)
+            elif name not in given.get(t, ()):
+                self._say(f"member: '{name}' has not arrived in {t}")
+                return
+            else:
+                held = [a for a, k in self.counts.items()
+                        if k and k != brought.get(a)
+                        and name in re.split(r"[(),]", a)[1:]]
+                if held:
+                    self._say(f"member: the state holds {' '.join(held)}")
+                    return
+                given[t].remove(name)
+        if not names:
+            self._say("member TYPE NAME…")
+            return
+        try:
+            self._reserve(replace(cat, given=given))
+        except ValueError as e:
+            self._say(str(e).replace("members ", "member ", 1))
+            return
+        self._given = given
+        now = self.doc.catalog.start(self.case["init"])
+        for a in {*brought, *now}:
+            if a not in now:
+                self.counts.pop(a, None)
+            elif a not in brought:
+                self.counts[a] = now[a]
+        self._rebase()
+        self._say(f"{t}: {' '.join(given[t]) or '(none)'} | "
+                  f"{len(self.events_tbl)} events, key {self.key[:12]}…")
 
     def _rule_spans(self):
         """rule name -> (first, head, last) 1-based source lines, the
@@ -2793,6 +2860,16 @@ class Repl(PlanVerbs, LoopVerbs, Cmd):
         lines = [f"#plugin {self.plugin_spec}"] if self.plugin_spec \
             else []
         lines += [f"#notch {f}" for f in self.case.get("notch", [])]
+        cat = self.doc.catalog
+        for t, ms in (cat.given or {}).items():
+            if ms:
+                lines.append(f"#member {t} {' '.join(ms)}")
+        # what a member starts with, and what has changed since it did
+        over = {a: n for a, n in self.case["init"].items()
+                if cat.given is not None and re.search(r"[(,][A-Z]", a)}
+        lines += [f"#init {a} {n}" for a, n in sorted(over.items())]
+        lines += [f"#init {a} 0" for a in sorted(cat.start(over))
+                  if not self.counts.get(a)]
         lines += [f"#init {a} {n}"
                   for a, n in sorted(self.counts.items())]
         if self.case["steps"]:

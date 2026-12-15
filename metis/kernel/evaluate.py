@@ -1180,7 +1180,7 @@ def evaluate_one(llp, init, dirs, brute=False, manifest=None) -> Result:
         pass                    # a disagreement is the instrument's own refusal (level-type, spec/16 §4)
     doc = compile_catalog(cat)
     prog = doc.catalog.ground(init)
-    return run(doc, prog, init, dirs, brute=brute)
+    return run(doc, prog, doc.catalog.start(init), dirs, brute=brute)
 
 
 def evaluate_file(path: str, brute: bool = False) -> Result:

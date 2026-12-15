@@ -25,7 +25,7 @@ _TOKEN = re.compile(r"""
     (?P<range>\.\.) |
     (?P<num>\d+\.\d+|\.\d+|\d+) |
     (?P<ident>[A-Za-z][A-Za-z0-9_-]*) |
-    (?P<punct>[{}().,*:\[\]~$|]) |
+    (?P<punct>[{}().,*:\[\]~$|<]) |
     (?P<ws>[ \t\n]+) |
     (?P<bad>.)
 """, re.VERBOSE | re.MULTILINE)
@@ -137,6 +137,12 @@ class _P:
         return ast.Term("var" if v[0].isupper() else "const", v)
 
     def atom(self) -> ast.Atom:
+        if self.peek()[0] == "ident" and self.peek()[1][0].isupper() \
+                and self.peek(1) == ("punct", ":"):
+            v = self.next()[1]           # a type premise, `X : lamp`
+            self.next()
+            return ast.Atom(":" + self.expect("ident"),
+                            (ast.Term("var", v),))
         persist = False
         if self.peek() == ("punct", "$"):
             self.next()
@@ -429,9 +435,15 @@ def _parse(text: str) -> ast.Catalog:
             p.next()
             at = p._here()
             tname = p.expect("ident")
-            p.punct("{")
+            parent = None
+            if p.peek() == ("punct", "<"):
+                p.next()
+                parent = p.expect("ident")
             consts = []
-            while p.peek() != ("punct", "}"):
+            braced = p.peek() != ("ident", "open")
+            if braced:
+                p.punct("{")
+            while braced and p.peek() != ("punct", "}"):
                 k2, v2 = p.next()
                 if k2 not in ("ident", "num"):
                     p.err(f"bad type constant {v2!r}: a type is its finite set "
@@ -449,9 +461,14 @@ def _parse(text: str) -> ast.Catalog:
                     consts.extend(_expand_range(v2, v3))
                 else:
                     consts.append(v2)
-            p.next()
+            if braced:
+                p.next()
+            opened = p.peek() == ("ident", "open")
+            if opened:
+                p.next()
             p.punct(".")
-            decls.append(ast.TypeDecl(tname, tuple(consts), *at))
+            decls.append(ast.TypeDecl(tname, tuple(consts), *at,
+                                      parent=parent, opened=opened))
         elif v == "namespace":
             p.next()
             at = p._here()
@@ -498,6 +515,22 @@ def _parse(text: str) -> ast.Catalog:
                 p.punct(".")
                 decls.append(ast.InvariantDecl(cname, members, int(total),
                                                *at))
+        elif v == "interface" and p.peek(1)[0] == "ident" \
+                and p.peek(2) == ("punct", "("):
+            p.next()
+            at = p._here()
+            iname = p.expect("ident")
+            p.punct("(")
+            ty = p.expect("ident")
+            p.punct(")")
+            p.punct(":")
+            ps = []
+            while p.peek()[0] == "ident":
+                ps.append(p.expect("ident"))
+            if not ps:
+                p.err(f"interface {iname}: no predicate")
+            p.punct(".")
+            decls.append(ast.InterfaceDecl(iname, ty, tuple(ps), *at))
         elif v == "bwd":
             p.next()
             at = p._here()

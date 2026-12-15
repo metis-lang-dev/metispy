@@ -98,7 +98,7 @@ def check_entry(entry, layers, stages, namespaces: Dict[str, Namespace],
                   f"{entry.name}: horn head '{hc.head[0]}' not a "
                   f"declared bwd predicate", src, (("pred", hc.head[0]),))
         for b in hc.body:
-            if b[0] not in bwd:
+            if b[0] not in bwd and b[0][:1] != ":":    # ":t", a type premise
                 _emit(f, diags, "horn-body-not-bwd",
                       f"{entry.name}: horn body '{b[0]}' not bwd — the "
                       f"Horn world is closed", src, (("pred", b[0]),))

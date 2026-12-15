@@ -20,6 +20,7 @@ from typing import Dict, List, Optional, Tuple
 
 from metis.kernel import Catalog, CatalogError, ClauseSchema, Entry, \
     HornClause, LinkSchema, Provenance, Signature, ns
+from metis.kernel import types as type_tree
 from . import ast
 from .parser import parse_file
 
@@ -78,7 +79,10 @@ def _pattern(a: ast.Atom):
 
 
 def _infer_vars(name, atoms, sigs, findings, emit=None,
-                conflict_code="var-type-conflict") -> Dict[str, str]:
+                conflict_code="var-type-conflict",
+                tree=None) -> Dict[str, str]:
+    """Each variable with the narrowest type of its positions."""
+    tree = tree or {}
     vars_: Dict[str, str] = {}
     for a in atoms:
         sig = sigs.get(a.pred)
@@ -97,7 +101,12 @@ def _infer_vars(name, atoms, sigs, findings, emit=None,
         for t, ty in zip(a.terms, sig):
             if t.kind != "var":
                 continue
-            if vars_.setdefault(t.value, ty) != ty:
+            ty0 = vars_.setdefault(t.value, ty)
+            if type_tree.under(tree, ty0, ty):
+                continue
+            if type_tree.under(tree, ty, ty0):
+                vars_[t.value] = ty          # in its place
+            else:
                 text = (f"{name}: var {t.value} typed both "
                         f"{vars_[t.value]} and {ty}")
                 if emit is not None:
@@ -131,6 +140,25 @@ def _check_consts(where, atoms, sigs, types, findings,
                           ("pred", a.pred), ("arg", str(k))))
                 else:
                     findings.append(text)
+
+
+def _narrowed(head, body, sigs, tree):
+    """A static clause's variable takes the narrowest type of its
+    positions; the solver knows no types, so where another position is
+    wider the clause says it: `X : t`."""
+    atoms = [head, *body]
+    vars_ = _infer_vars("", atoms, sigs, [], lambda *_: None, tree=tree)
+    out = []
+    for v, ty in vars_.items():
+        wider = any(t.kind == "var" and t.value == v and sty != ty
+                    for a in atoms
+                    if a.pred in sigs and len(sigs[a.pred]) == len(a.terms)
+                    for t, sty in zip(a.terms, sigs[a.pred]))
+        said = any(a.pred == f":{ty}" and a.terms[0].value == v
+                   for a in body)
+        if wider and not said:
+            out.append((f":{ty}", (v,)))
+    return tuple(out)
 
 
 class _Vocab:
@@ -524,9 +552,11 @@ def compile_catalog(cat: ast.Catalog,
                 "decl-duplicate",
                 f"{kind} '{d.name}' declared twice (first at {where})",
                 (("kind", kind), ("name", d.name), ("first", where)))
+    tree = dict(base.catalog.tree) if base is not None else {}
     for d in cat.decls:
         if isinstance(d, ast.TypeDecl):
             types[d.name] = list(d.consts)
+            tree[d.name] = (d.parent, d.opened, list(d.consts))
         elif isinstance(d, ast.NamespaceDecl):
             namespaces[d.name] = ns(d.name, set(d.produce),
                                     set(d.consume)
@@ -588,6 +618,82 @@ def compile_catalog(cat: ast.Catalog,
             f"({ast.decl_line(abstract_decl[t])[:-1]}): this unit grounds "
             f"only through an instance that completes it", (("type", t),))
 
+    # the type tree (spec 21): every parent declared, no type below
+    # itself; then a type's constants are its own and its subtypes'
+    def above_itself(n):
+        seen, t = {n}, n
+        while t in tree and tree[t][0] is not None:
+            t = tree[t][0]
+            if t in seen:
+                return True
+            seen.add(t)
+        return False
+    for d in cat.decls:
+        if not isinstance(d, ast.TypeDecl) or d.parent is None:
+            continue
+        why = "which is not a type" if d.parent not in declared else \
+            "which is under it" if above_itself(d.name) else None
+        if why:
+            tree[d.name] = (None,) + tree[d.name][1:]
+            emitter(vocab.decl_source(d, f"type/{d.name}"))(
+                "type-parent",
+                f"type '{d.name}' is put under '{d.parent}', {why}",
+                (("type", d.name), ("parent", d.parent)))
+    types = {t: type_tree.members(tree, t) for t in types}
+    base_types = {t: type_tree.members(tree, t)
+                  if type_tree.children(tree, t) else cs
+                  for t, cs in base_types.items()}
+    # `X : t` is a static atom of one argument, typed t
+    pred_sigs = {n: sigs[n] for n in [*preds, *bwd]}
+    for t in sorted(declared):
+        sigs[f":{t}"] = (t,)
+    # an interface names a type, and static predicates that take its members
+    interfaces = []
+    for d in cat.decls:
+        if not isinstance(d, ast.InterfaceDecl):
+            continue
+        say = emitter(vocab.decl_source(d, f"interface/{d.name}"))
+        if d.type not in declared:
+            say("type-unknown",
+                f"interface {d.name}: '{d.type}' is not a type",
+                (("pred", f"interface {d.name}"), ("type", d.type)))
+            continue
+        fit = []
+        for q in d.preds:
+            if (q in bwd or q in inherited_bwd) and type_tree.position(
+                    tree, d.type, sigs.get(q, ())) is not None:
+                fit.append(q)
+            else:
+                say("interface-member",
+                    f"interface {d.name}: '{q}' is no static predicate "
+                    f"over {d.type}",
+                    (("interface", d.name), ("pred", q), ("type", d.type)))
+        interfaces.append((d.name, d.type, tuple(fit)))
+
+    def type_atoms(emit, atoms):
+        """An `X : t` premise names a declared type."""
+        for a in atoms:
+            if type_tree.is_type_atom(a.pred) and a.pred not in sigs:
+                emit("type-unknown", f"{a}: '{a.pred[1:]}' is not a type",
+                     (("pred", str(a)), ("type", a.pred[1:])))
+
+    def same_member(emit, h):
+        """A static row knows a run-time member by its type only: a head
+        that holds one variable at two open positions would say two
+        members are the same."""
+        sig = sigs.get(h.pred, ())
+        if len(sig) != len(h.terms):
+            return
+        seen = set()
+        for t, ty in zip(h.terms, sig):
+            if t.kind != "var" or not type_tree.is_open(tree, ty):
+                continue
+            if t.value in seen:
+                emit("static-same-member",
+                     f"{h}: {t.value} stands twice where members arrive at "
+                     f"run time", (("var", t.value), ("type", ty)))
+            seen.add(t.value)
+
     # read-scope validation: formals are vars; scope atoms are declared
     # resource preds; guards are bwd; every scope-atom var is bound by a
     # formal or enumerated by a guard.
@@ -644,8 +750,8 @@ def compile_catalog(cat: ast.Catalog,
 
     def horn_entry(payload, doc, src=None):
         horn_entries.append(Entry(
-            name=f"horn/{payload.name}", layer=cat.layers[0]
-            if cat.layers else "horn", kind="horn",
+            name=f"horn/{payload.name}",
+            layer=layers[0] if layers else "horn", kind="horn",
             comment=doc or "Horn clause.", provenance=prov,
             payload=payload, src=src))
 
@@ -665,7 +771,7 @@ def compile_catalog(cat: ast.Catalog,
             # rule var, so one var at two differently-typed positions
             # is a finding
             _infer_vars(f"fact {d.atom}", [d.atom], sigs, findings,
-                        emit, "fact-var-conflict")
+                        emit, "fact-var-conflict", tree)
             _check_consts(f"fact {d.atom}", [d.atom], sigs,
                           {**base_types, **types}, findings, emit)
             for text, v, ty in _singleton_fact_vars(d.atom, sigs):
@@ -673,7 +779,9 @@ def compile_catalog(cat: ast.Catalog,
                      (("var", v), ("type", ty)))
             vs = tuple(sorted({t.value for t in d.atom.terms
                                if t.kind == "var"}))
+            same_member(emit, d.atom)
             horn_entry(HornClause(str(d.atom), _pattern(d.atom),
+                                  _narrowed(d.atom, (), sigs, tree),
                                   vars=vs), "", fsrc)
         elif isinstance(d, ast.HornRule):
             hsrc = vocab.source(d, f"horn/{d.head.pred}", "",
@@ -683,8 +791,11 @@ def compile_catalog(cat: ast.Catalog,
                           emitter(hsrc))
             vs = tuple(sorted({t.value for a in (d.head,) + d.body
                                for t in a.terms if t.kind == "var"}))
+            type_atoms(emitter(hsrc), (d.head,) + d.body)
+            same_member(emitter(hsrc), d.head)
             horn_entry(HornClause(str(d.head), _pattern(d.head),
-                                  tuple(_pattern(b) for b in d.body),
+                                  tuple(_pattern(b) for b in d.body)
+                                  + _narrowed(d.head, d.body, sigs, tree),
                                   vars=vs), "", hsrc)
         elif isinstance(d, ast.Stage):
             for r in d.rules:
@@ -699,7 +810,8 @@ def compile_catalog(cat: ast.Catalog,
                     emit("doc-missing",
                          f"{r.name}: missing %% doc (mandatory)",
                          (("rule", r.name),))
-                vars_ = _infer_vars(r.name, atoms, sigs, findings, emit)
+                vars_ = _infer_vars(r.name, atoms, sigs, findings, emit,
+                                    tree=tree)
                 _check_consts(r.name, atoms, sigs,
                               {**base_types, **types}, findings, emit)
                 for a in atoms:
@@ -711,7 +823,9 @@ def compile_catalog(cat: ast.Catalog,
                 # range restriction: a right-side variable no left-side atom
                 # binds would be drawn over its whole type by the grounder
                 # (policy-tuning step 1: a brain's rule OOM-killed at 6G)
+                type_atoms(emit, atoms)
                 bound = {t.value for a in r.body if isinstance(a, ast.Atom)
+                         and not type_tree.is_type_atom(a.pred)
                          for t in a.terms if t.kind == "var"}
                 # a distinct pair X <> t: X, and t when it is a variable, must
                 # be bound by a left-side atom (a pair binds nothing); a
@@ -748,8 +862,9 @@ def compile_catalog(cat: ast.Catalog,
                          (("var", v),))
                 consume, persist, guards = [], [], []
                 for a in r.body:
-                    if isinstance(a, ast.Distinct):
-                        continue
+                    if isinstance(a, ast.Distinct) \
+                            or type_tree.is_type_atom(a.pred):
+                        continue     # `X : t` is spent on the type of X
                     if a.pred in bwd or a.pred in inherited_bwd:
                         guards.append(_pattern(a))
                     elif a.persist:
@@ -813,7 +928,8 @@ def compile_catalog(cat: ast.Catalog,
             if not d.doc.strip():
                 emit("doc-missing", f"{d.name}: missing %% doc (mandatory)",
                      (("rule", d.name),))
-            vars_ = _infer_vars(d.name, atoms, sigs, findings, emit)
+            vars_ = _infer_vars(d.name, atoms, sigs, findings, emit,
+                                tree=tree)
             _check_consts(d.name, atoms, sigs, {**base_types, **types},
                           findings, emit)
             # bwd atoms in the pre are Horn GUARDS, exactly as on
@@ -823,12 +939,15 @@ def compile_catalog(cat: ast.Catalog,
             # run-token pattern of the road cycle.
             lconsume, lguards, lpersist = [], [], []
             for a in d.pre_atoms:
+                if type_tree.is_type_atom(a.pred):
+                    continue
                 if a.pred in bwd or a.pred in inherited_bwd:
                     lguards.append(_pattern(a))
                 elif a.persist:
                     lpersist.append(_pattern(a))
                 else:
                     lconsume.append(_pattern(a))
+            type_atoms(emit, atoms)
             for a in d.post_atoms:
                 if a.pred in bwd or a.pred in inherited_bwd:
                     emit("link-post-bwd",
@@ -933,10 +1052,14 @@ def compile_catalog(cat: ast.Catalog,
                    layers=layers, stages=stages,
                    sig=Signature({**types, **{t: [] for t in abstract}}),
                    namespaces=namespaces, preds=preds, bwd=frozenset(bwd),
-                   entries=entries + horn_entries, abstract=tuple(abstract))
+                   entries=entries + horn_entries, abstract=tuple(abstract),
+                   tree={**{t: e for t, e in tree.items() if t in types},
+                         **{t: (None, False, []) for t in abstract}},
+                   sigs=pred_sigs, interfaces=tuple(interfaces))
     for d in cat.decls:                 # decl slices (spec 08)
         key = {ast.PredDecl: "pred", ast.BwdDecl: "bwd",
                ast.NamespaceDecl: "namespace",
+               ast.InterfaceDecl: "interface",
                ast.TypeDecl: "type"}.get(type(d))
         if key is not None:
             kcat.srcs.setdefault(f"{key}/{d.name}",
@@ -976,7 +1099,8 @@ def diagnose(path, base=None) -> List:
             world = base.catalog.admit(doc.catalog)
         except CatalogError as e:
             return out + e.diagnostics
-    world.incomplete(out)       # what grounding would refuse (spec 12)
+    if not world.incomplete(out):   # what grounding would refuse (spec 12, 21)
+        world.unimplemented(out)
     return out
 
 

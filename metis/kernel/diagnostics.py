@@ -86,6 +86,11 @@ REGISTRY: Dict[str, Tuple[str, str]] = {
     # an abstract type the unit leaves abstract (advisory)
     "type-unknown": ("error", "compile"),
     "type-abstract": ("warning", "compile"),
+    # spec 21: a subtype whose parent is missing or is itself below it; a
+    # static head that holds one run-time member in two places
+    "type-parent": ("error", "compile"),
+    "static-same-member": ("error", "compile"),
+    "interface-member": ("error", "compile"),
     # eval-perf P11 (spec 14 §1): a rule whose guards close a cycle —
     # its grounding is AGM-bounded, not output-linear (advisory)
     "guard-cyclic": ("warning", "compile"),
@@ -106,10 +111,14 @@ REGISTRY: Dict[str, Tuple[str, str]] = {
     "pack-redeclares": ("error", "admission"),
     "pack-claims-base-namespace": ("error", "admission"),
     "pack-adds-stage": ("error", "admission"),
+    "pack-extends-closed": ("error", "admission"),
     # ground (spec 12)
     "type-incomplete": ("error", "ground"),
+    "interface-incomplete": ("error", "ground"),
     # loop / runtime (step 3)
     "provenance-shape": ("warning", "loop"),
+    # spec 21: the program is sound, and only a table of its events is refused
+    "type-open": ("error", "runtime"),
     # a read outside the declared scope RAISES (factorize): an error
     "reads-undeclared": ("error", "runtime"),
     "state-budget": ("note", "runtime"),
@@ -267,6 +276,13 @@ HINTS: Dict[str, str] = {
     "type-abstract":
         "the instance that includes this file completes {type} with "
         "`type {type} {{…}}.`: ground that instance",
+    "type-parent":
+        "a subtype stands under one declared type: declare {parent}, or "
+        "take {type} out from under it",
+    "static-same-member":
+        "the members of {type} arrive at run time, so a static predicate "
+        "knows them by type only: compare them in a rule (a shared "
+        "variable, or X <> Y)",
     "guard-cyclic":
         "a guard over all of {{{vars}}}, or a precomputed table, makes it "
         "acyclic; the program is still correct",
@@ -302,6 +318,16 @@ HINTS: Dict[str, str] = {
         "the pack declares",
     "pack-adds-stage":
         "a pack may not add stage {stage}: the stage set is the base's",
+    "pack-extends-closed":
+        "declare {parent} `open` in the base, or give {type} no parent",
+    "interface-member":
+        "name a `bwd` predicate with an argument of type {type}, or one "
+        "above or under it",
+    "interface-incomplete":
+        "say it once for the type: `{pred}(…, X, …) :- X : {type}.`",
+    "type-open":
+        "serve the rules (`metisc --rules`), or ground them over stated "
+        "members (`--members {type}=a,b`)",
     "type-incomplete":
         "ground the instance that includes this file, or complete {type} "
         "here with `type {type} {{…}}.`",

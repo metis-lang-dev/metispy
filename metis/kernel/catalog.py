@@ -26,6 +26,8 @@ from .ground import ground_program
 from .horn import HornClause, HornDB
 from .program import Program
 from .schema import ClauseSchema, LinkSchema, Signature
+from .types import (Tree, children, is_open, is_type_atom, members, missing,
+                    star, static_world, under)
 from .typing import Namespace, check_entry
 
 KINDS = ("schema", "link", "horn", "prior", "binding")
@@ -85,6 +87,14 @@ class Catalog:
     # `type t {…}` — in the signature with no constants; grounding
     # refuses while one is left (an instance, or a pack, completes it)
     abstract: Tuple[str, ...] = ()
+    # the type tree, each predicate's argument types, the interfaces
+    # (name, type, static predicates): spec 21
+    tree: Tree = field(default_factory=dict)
+    sigs: Dict[str, Tuple[str, ...]] = field(default_factory=dict)
+    interfaces: Tuple[Tuple[str, str, Tuple[str, ...]], ...] = ()
+    # the members the open types have now, when a host says them (the
+    # shell's `member`): grounding is over these. None = nobody said
+    given: Optional[Dict[str, List[str]]] = None
     # decl slices for catalog-level / admission diagnostics (spec 08),
     # keyed "pred/x", "bwd/x", "namespace/y", "type/t", "types/t"; filled by the
     # compiler, never compared
@@ -143,6 +153,84 @@ class Catalog:
                   f"includes this file supplies it", src, (("type", t),))
         return f
 
+    def opened(self, diags: Optional[List[Diagnostic]] = None) \
+            -> List[str]:
+        """type-open (spec 21 §3): a variable over an open type cannot be
+        grounded, its values are not all here. An open type no variable
+        ranges over changes no event."""
+        from .typing import _emit
+        f: List[str] = []
+        ranged = set()
+        for e in self.entries:
+            if e.kind in ("schema", "link"):
+                ranged.update(e.payload.vars.values())
+            elif e.kind == "horn":
+                for p, args in (e.payload.head, *e.payload.body):
+                    sig = (p[1:],) if is_type_atom(p) else self.sigs.get(p, ())
+                    if len(sig) == len(args):
+                        ranged.update(t for a, t in zip(args, sig)
+                                      if a in e.payload.vars)
+        for t, (_, opened, _) in self.tree.items():
+            if opened and any(under(self.tree, t, v) for v in ranged):
+                _emit(f, diags, "type-open",
+                      f"type '{t}' is open: its members arrive at run "
+                      f"time, so no table of events holds the program",
+                      self.srcs.get(f"type/{t}"), (("type", t),))
+        return f
+
+    def unimplemented(self, diags: Optional[List[Diagnostic]] = None) \
+            -> List[str]:
+        """interface-incomplete (spec 21 §4): one finding per type or
+        constant and static predicate it gives no row of. The interface's
+        own type may lack them: it is a base, no member arrives in it."""
+        from .typing import _emit
+        f: List[str] = []
+        horn = [e.payload for e in self.entries if e.kind == "horn"]
+        for name, top, t, c, p in missing(self.interfaces, horn, self.tree,
+                                          self.sigs):
+            if c == star(top):
+                continue
+            whole = c == star(t)
+            _emit(f, diags, "interface-incomplete",
+                  f"interface {name}: type '{t}' gives no row of {p}"
+                  if whole else
+                  f"interface {name}: '{c}' (type {t}) has no row of {p}",
+                  self.srcs.get(f"type/{t}"),
+                  (("interface", name), ("type", t),
+                   ("member", t if whole else c), ("pred", p)))
+        return f
+
+    def with_members(self, given: Dict[str, List[str]]) -> "Catalog":
+        """The program over stated members: every type closed, the stated
+        ones after every declared one, bytewise, whatever type they are
+        of, as the runtime places a member that arrived (spec 21 §5)."""
+        from dataclasses import replace
+        here = {c for _, _, cs in self.tree.values() for c in cs}
+        stated = set()
+        for t, cs in given.items():
+            if t not in self.tree:
+                raise ValueError(f"members {t}: no such type")
+            if not self.tree[t][1]:
+                raise ValueError(f"members {t}: the type is closed")
+            for c in cs:
+                if c in here:
+                    raise ValueError(f"members {t}: '{c}' is declared in "
+                                     f"the program")
+                if c in stated:
+                    raise ValueError(f"members {t}: '{c}' is stated twice")
+                stated.add(c)
+        tree = {t: (p, False, list(cs) + list(given.get(t, ())))
+                for t, (p, _, cs) in self.tree.items()}
+
+        def placed(t):
+            ms = members(tree, t)
+            return [c for c in ms if c not in stated] \
+                + sorted((c for c in ms if c in stated),
+                         key=lambda c: c.encode())
+        return replace(self, tree=tree, given=None, sig=Signature(
+            {t: cs if t in self.abstract or t not in tree else placed(t)
+             for t, cs in self.sig.types.items()}))
+
     def checked(self) -> "Catalog":
         diags: List[Diagnostic] = []
         f = self.typecheck(diags)
@@ -164,6 +252,12 @@ class Catalog:
                 _emit(f, d, "pack-redeclares",
                       f"pack redeclares type '{t}'", src(f"type/{t}"),
                       (("kind", "type"), ("name", t)))
+        for n, _, _ in pack.interfaces:
+            if any(n == b for b, _, _ in self.interfaces):
+                _emit(f, d, "pack-redeclares",
+                      f"pack redeclares interface '{n}'",
+                      src(f"interface/{n}"),
+                      (("kind", "interface"), ("name", n)))
         for n in pack.namespaces:
             if n in self.namespaces:
                 _emit(f, d, "pack-redeclares",
@@ -213,24 +307,42 @@ class Catalog:
                       Source(Loc("", 0, 0, "stages"),
                              (f"stages ({' '.join(pack.stages)}).",), ()),
                       (("stage", s),))
+        # a pack's type under the base's adds members to it: only an open
+        # one takes them
+        for t, (parent, _, _) in pack.tree.items():
+            if parent in self.tree and not is_open(self.tree, parent):
+                _emit(f, d, "pack-extends-closed",
+                      f"pack puts type '{t}' under '{parent}', which is "
+                      f"closed", src(f"type/{t}"),
+                      (("type", t), ("parent", parent)))
         if f:
             raise CatalogError(f, d)
         completes = {t for t in pack.sig.types if t not in pack.abstract}
+        tree = {**self.tree,
+                **{t: e for t, e in pack.tree.items()
+                   if t in completes or t not in self.tree}}
+        types = {**self.sig.types,
+                 **{t: cs for t, cs in pack.sig.types.items()
+                    if t in completes or t not in self.sig.types}}
+        types = {t: members(tree, t) if children(tree, t) else cs
+                 for t, cs in types.items()}
         merged = Catalog(
             name=f"{self.name}+{pack.name}",
             version=self.version,
             layers=self.layers,
             stages=self.stages,
-            sig=Signature({**self.sig.types,
-                           **{t: cs for t, cs in pack.sig.types.items()
-                              if t in completes or t not in self.sig.types}}),
+            sig=Signature(types),
+            tree=tree,
+            sigs={**self.sigs, **pack.sigs},
+            interfaces=self.interfaces + pack.interfaces,
             namespaces={**self.namespaces, **pack.namespaces},
             preds={**self.preds, **pack.preds},
             bwd=self.bwd | pack.bwd,
             entries=self.entries + pack.entries,
             abstract=tuple(t for t in self.abstract if t not in completes)
             + tuple(t for t in pack.abstract if t not in self.sig.types),
-            srcs={**self.srcs, **pack.srcs})
+            srcs={**self.srcs, **pack.srcs},
+            given=self.given)
         return merged.checked()
 
     # -- grounding -------------------------------------------------------
@@ -242,21 +354,68 @@ class Catalog:
     # fresh mutable value (e.g. planting clause weights) — read-only
     # callers cache it themselves (metis.loop.wire._scene_prog).
 
+    def over_given(self) -> "Catalog":
+        """The program over the members a host said; itself when none."""
+        if self.given is None:
+            return self
+        c = self.__dict__.get("_over_given")
+        if c is None:
+            c = self.__dict__["_over_given"] = self.with_members(self.given)
+        return c
+
+    def start(self, init) -> Dict[str, int]:
+        """What the program starts with (spec 21 §3): an `#init` atom with
+        a variable counts for each member of the variable's type; an atom
+        named outright keeps its own count."""
+        if self.given is not None:
+            return self.over_given().start(init)
+        init, at = dict(init), {}
+        for atom in init:
+            pred, paren, rest = atom.partition("(")
+            args = rest[:-1].split(",") if paren else []
+            free = [i for i, a in enumerate(args) if "A" <= a[:1] <= "Z"]
+            if not free:
+                continue
+            sig = self.sigs.get(pred)
+            why = "one variable, at one place" if len(free) > 1 else \
+                f"no predicate {pred}" if sig is None else \
+                f"not {pred} as it is declared" \
+                if len(sig) != len(args) or pred in self.bwd else None
+            if why:
+                raise ValueError(f"#init {atom}: {why}")
+            i = free[0]
+            at[atom] = [f"{pred}({','.join([*args[:i], c, *args[i + 1:]])})"
+                        for c in self.sig.types.get(sig[i], ())]
+        named = {a for a in init if a not in at}
+        out: Dict[str, int] = {}
+        for atom, n in init.items():
+            for a in at.get(atom, (atom,)):
+                if atom not in at or a not in named:
+                    out.setdefault(a, n)
+        return {a: n for a, n in out.items() if n > 0}
+
     def horn_db(self) -> HornDB:
+        if self.given is not None:
+            return self.over_given().horn_db()
         db = self.__dict__.get("_horn_db")
         if db is None:
-            db = HornDB([e.payload for e in self.entries
-                         if e.kind == "horn"])
+            db = HornDB(static_world([e.payload for e in self.entries
+                                      if e.kind == "horn"], self.tree))
             self.__dict__["_horn_db"] = db
         return db
 
     def ground(self, init_atoms, init_stage: Optional[str] = None) \
             -> Program:
+        if self.given is not None:
+            return self.over_given().ground(init_atoms, init_stage)
         self.checked()
         diags: List[Diagnostic] = []
-        f = self.incomplete(diags)
+        f = self.incomplete(diags) or self.opened(diags) \
+            or self.unimplemented(diags)
         if f:
             raise CatalogError(f, diags)
+        if isinstance(init_atoms, dict):
+            init_atoms = self.start(init_atoms)
         schemas = [e.payload for e in self.entries if e.kind == "schema"]
         links = [e.payload for e in self.entries if e.kind == "link"]
         return ground_program(self.stages, schemas, links, self.sig,

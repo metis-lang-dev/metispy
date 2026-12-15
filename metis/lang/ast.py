@@ -25,6 +25,8 @@ class Atom:
     persist: bool = False        # $-premise
 
     def __str__(self):
+        if self.pred[:1] == ":":     # a type premise `X : lamp` (spec 21)
+            return f"{','.join(map(str, self.terms))} : {self.pred[1:]}"
         base = self.pred if not self.terms else \
             f"{self.pred}({','.join(map(str, self.terms))})"
         return f"${base}" if self.persist else base
@@ -91,11 +93,15 @@ class LinkDecl:
 
 @dataclass(frozen=True)
 class TypeDecl:
+    """`type t < p {a b} open.`: the type it is under, and whether
+    members may arrive at run time (spec 21)."""
     name: str
     consts: Tuple[str, ...]
     line: int = field(default=0, compare=False, repr=False)
     col: int = field(default=0, compare=False, repr=False)
     file: str = field(default="", compare=False, repr=False)
+    parent: Optional[str] = None
+    opened: bool = False
 
 
 @dataclass(frozen=True)
@@ -162,6 +168,18 @@ class InvariantDecl:
     name: str
     members: Tuple[str, ...]
     total: int
+    line: int = field(default=0, compare=False, repr=False)
+    col: int = field(default=0, compare=False, repr=False)
+    file: str = field(default="", compare=False, repr=False)
+
+
+@dataclass(frozen=True)
+class InterfaceDecl:
+    """`interface NAME (type) : p q.`: each type under `type` has rows
+    of the static predicates p and q (spec 21 §4)."""
+    name: str
+    type: str
+    preds: Tuple[str, ...]
     line: int = field(default=0, compare=False, repr=False)
     col: int = field(default=0, compare=False, repr=False)
     file: str = field(default="", compare=False, repr=False)
@@ -276,7 +294,10 @@ def decl_line(d) -> str:
     if isinstance(d, IncludeDecl):
         return f'include "{d.path}"{hiding_str(d.hiding)}.'
     if isinstance(d, TypeDecl):
-        return f"type {d.name} {{{' '.join(d.consts)}}}."
+        under = f" < {d.parent}" if d.parent else ""
+        own = "" if d.opened and not d.consts \
+            else f" {{{' '.join(d.consts)}}}"
+        return f"type {d.name}{under}{own}{' open' if d.opened else ''}."
     if isinstance(d, TypesDecl):
         return f"types ({' '.join(d.names)})."
     if isinstance(d, NamespaceDecl):
@@ -294,6 +315,8 @@ def decl_line(d) -> str:
         return f"family {d.name} ({' '.join(d.members)})."
     if isinstance(d, InvariantDecl):
         return f"invariant {d.name} ({' '.join(d.members)}) : {d.total}."
+    if isinstance(d, InterfaceDecl):
+        return f"interface {d.name} ({d.type}) : {' '.join(d.preds)}."
     if isinstance(d, PortDecl):
         a = "" if not d.args else f"({','.join(d.args)})"
         r = "" if d.reads is None else \

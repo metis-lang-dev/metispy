@@ -53,7 +53,7 @@ def squash_atoms(line: str) -> str:
 def embedded_case(text: str) -> Dict:
     """Scan a .llp source for '#'-directive lines; return the case as
     {init, steps, seeds, unknowns, queries, liks}."""
-    case = {"init": {}, "steps": 0, "seeds": 0,
+    case = {"init": {}, "members": {}, "steps": 0, "seeds": 0,
             "unknowns": [], "queries": [], "liks": [],
             "interactive": [], "plugin": "", "notch": [], "instrument": []}
     for raw in text.splitlines():
@@ -66,6 +66,9 @@ def embedded_case(text: str) -> Dict:
         key, args = parts[0], parts[1:]
         if key == "init" and len(args) == 2:
             case["init"][args[0]] = _int(args[1], key, line)
+        elif key == "member" and len(args) > 1:
+            # who is there, of an open type (metis-lang spec 21 §3)
+            case["members"].setdefault(args[0], []).extend(args[1:])
         elif key == "steps" and len(args) == 1:
             case["steps"] = _int(args[0], key, line)
         elif key == "seeds" and len(args) == 1:
@@ -101,6 +104,14 @@ def embedded_case(text: str) -> Dict:
         else:
             raise DirectiveError(f"bad directive: {line}")
     return case
+
+
+def peopled(doc, case):
+    """The program over the members its case states."""
+    from dataclasses import replace
+    if not case["members"]:
+        return doc
+    return replace(doc, catalog=replace(doc.catalog, given=case["members"]))
 
 
 def _pretty_trace(seed: int, rows) -> List[str]:

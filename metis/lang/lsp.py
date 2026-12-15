@@ -464,7 +464,8 @@ class Server:
             return {"ok": False,
                     "text": "cannot run: parse failed\n" + msgs}
         from metis.lang.directives import (DirectiveError,
-                                           embedded_case, render_run)
+                                           embedded_case, peopled,
+                                           render_run)
         path = uri_to_path(uri)
         name = path.stem if path else "buffer"
         try:
@@ -476,7 +477,7 @@ class Server:
                         "  #query <atom>"}
             resolved = resolve_includes(
                 a.cat, path.parent if path else Path("."))
-            doc = compile_catalog(resolved)
+            doc = peopled(compile_catalog(resolved), case)
             prog = doc.catalog.ground(case["init"])
             return {"ok": True,
                     "text": render_run(name, case, prog,
