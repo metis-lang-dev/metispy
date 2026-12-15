@@ -507,6 +507,9 @@ def _parse(text: str) -> ast.Catalog:
             while True:
                 k, v = p.peek()
                 if k == "mark":
+                    if any(m == v[1:] for m, _ in marks):
+                        p.err(f"pred {pname}: the mark {v} twice "
+                              f"(a mark is carried once)")
                     p.next()
                     marks.append((v[1:], p.sig_args()))
                 elif k in ("weight", "first"):

@@ -52,6 +52,11 @@ def test_w_and_first_are_refused_on_a_pred():
             parse(MARKS.read_text().replace("@kept @held", mark))
 
 
+def test_a_mark_repeated_is_refused():
+    with pytest.raises(ParseError, match="the mark @kept twice"):
+        parse(MARKS.read_text().replace("@kept @held", "@kept @held @kept"))
+
+
 def test_a_mark_naming_nothing_declared_is_a_finding():
     cat = parse(MARKS.read_text().replace("@ends(pursuing)", "@ends(pursuin)"))
     with pytest.raises(LangError, match="its mark @ends names 'pursuin', which is not declared"):
