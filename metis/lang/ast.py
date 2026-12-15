@@ -137,6 +137,14 @@ class PredDecl:
     line: int = field(default=0, compare=False, repr=False)
     col: int = field(default=0, compare=False, repr=False)
     file: str = field(default="", compare=False, repr=False)
+    # its marks, in source order: (name, args) (spec 00 §pred; the host's)
+    marks: Tuple[Tuple[str, Tuple[str, ...]], ...] = ()
+
+
+def marks_text(marks) -> str:
+    """A pred's marks as written: " @kept @ends(pursuing)" ("" none)."""
+    return "".join(f" @{m}" if not a else f" @{m}({','.join(a)})"
+                   for m, a in marks)
 
 
 @dataclass(frozen=True)
@@ -311,7 +319,7 @@ def decl_line(d) -> str:
         return line + "."
     if isinstance(d, PredDecl):
         a = "" if not d.args else f"({','.join(d.args)})"
-        return f"pred {d.name}{a} : {d.namespace}."
+        return f"pred {d.name}{a} : {d.namespace}{marks_text(d.marks)}."
     if isinstance(d, BwdDecl):
         a = "" if not d.args else f"({','.join(d.args)})"
         return f"bwd {d.name}{a}."

@@ -579,6 +579,24 @@ def compile_catalog(cat: ast.Catalog,
             else:
                 ports.outputs += (d.name,)
 
+    # a pred's marks (spec 00 §pred): the language gives them no meaning,
+    # but a mark's argument names something declared: a pred, a bwd, a
+    # type or one of its constants (metisc compile.ml, the same check)
+    def _known(x):
+        return (x in preds or x in bwd or x in types or x in sigs
+                or x in base_names
+                or any(x in cs for cs in types.values()))
+    for d in cat.decls:
+        if isinstance(d, ast.PredDecl):
+            for m, margs in d.marks:
+                for a in margs:
+                    if not _known(a):
+                        emitter(vocab.decl_source(d, f"pred/{d.name}"))(
+                            "mark-name-unknown",
+                            f"pred {d.name}: its mark @{m} names '{a}', "
+                            f"which is not declared",
+                            (("pred", d.name), ("mark", m), ("name", a)))
+
     # abstract types (spec 12): `types (…)` names a type that a `type t
     # {…}` anywhere in the spliced unit (or the base) completes; one
     # left abstract is in the signature with no constants — an advisory

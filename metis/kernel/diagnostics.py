@@ -74,6 +74,7 @@ REGISTRY: Dict[str, Tuple[str, str]] = {
     "rule-duplicate": ("error", "compile"),
     "extends-no-base": ("error", "compile"),
     "decl-duplicate": ("error", "compile"),
+    "mark-name-unknown": ("error", "compile"),
     # the closure declarations (patterns CHECKS.md §4): a host family
     # is read, never written; an invariant is a sum every rule keeps
     "family-member-unknown": ("error", "compile"),
@@ -271,6 +272,8 @@ HINTS: Dict[str, str] = {
     "decl-duplicate":
         "a name is declared once per kind: remove this {kind} "
         "declaration of {name}, or rename it (first at {first})",
+    "mark-name-unknown":
+        "declare {name}, or fix the mark @{mark} of {pred} that names it",
     "type-unknown":
         "declare {type}, or fix the signature of {pred} that names it",
     "type-abstract":

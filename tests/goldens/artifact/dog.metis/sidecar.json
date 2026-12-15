@@ -6501,219 +6501,334 @@
    "atoms": [
     {
      "name": "posture",
-     "doc": ""
+     "doc": "",
+     "args": [
+      "posture"
+     ]
     },
     {
      "name": "at",
-     "doc": ""
+     "doc": "",
+     "args": [
+      "place"
+     ]
     },
     {
      "name": "idle",
-     "doc": ""
+     "doc": "",
+     "args": []
     },
     {
      "name": "moving",
-     "doc": ""
+     "doc": "",
+     "args": [
+      "place"
+     ]
     },
     {
      "name": "searching",
-     "doc": ""
+     "doc": "",
+     "args": [
+      "thing"
+     ]
     },
     {
      "name": "following",
-     "doc": ""
+     "doc": "",
+     "args": []
     },
     {
      "name": "seen",
-     "doc": ""
+     "doc": "",
+     "args": [
+      "thing"
+     ]
     },
     {
      "name": "where",
-     "doc": ""
+     "doc": "",
+     "args": [
+      "thing",
+      "place"
+     ]
     },
     {
      "name": "unseen",
-     "doc": ""
+     "doc": "",
+     "args": [
+      "thing"
+     ]
     },
     {
      "name": "battery_ok",
-     "doc": ""
+     "doc": "",
+     "args": []
     },
     {
      "name": "battery_low",
-     "doc": ""
+     "doc": "",
+     "args": []
     },
     {
      "name": "floor_dry",
-     "doc": ""
+     "doc": "",
+     "args": []
     },
     {
      "name": "floor_wet",
-     "doc": ""
+     "doc": "",
+     "args": []
     },
     {
      "name": "free",
-     "doc": ""
+     "doc": "",
+     "args": [
+      "side"
+     ]
     },
     {
      "name": "obstacle",
-     "doc": ""
+     "doc": "",
+     "args": [
+      "side"
+     ]
     },
     {
      "name": "clear",
-     "doc": ""
+     "doc": "",
+     "args": [
+      "way"
+     ]
     },
     {
      "name": "wall",
-     "doc": ""
+     "doc": "",
+     "args": [
+      "way"
+     ]
     },
     {
      "name": "leg_ok",
-     "doc": ""
+     "doc": "",
+     "args": []
     },
     {
      "name": "leg_hot",
-     "doc": ""
+     "doc": "",
+     "args": []
     },
     {
      "name": "mapped",
-     "doc": ""
+     "doc": "",
+     "args": [
+      "place"
+     ]
     },
     {
      "name": "unmapped",
-     "doc": ""
+     "doc": "",
+     "args": [
+      "place"
+     ]
     },
     {
      "name": "open",
-     "doc": ""
+     "doc": "",
+     "args": [
+      "place"
+     ]
     },
     {
      "name": "closed",
-     "doc": ""
+     "doc": "",
+     "args": [
+      "place"
+     ]
     },
     {
      "name": "person_in_view",
-     "doc": ""
+     "doc": "",
+     "args": []
     },
     {
      "name": "nobody",
-     "doc": ""
+     "doc": "",
+     "args": []
     },
     {
      "name": "arrived",
-     "doc": ""
+     "doc": "",
+     "args": [
+      "place"
+     ]
     },
     {
      "name": "blocked",
-     "doc": ""
+     "doc": "",
+     "args": [
+      "place"
+     ]
     },
     {
      "name": "spotted",
-     "doc": ""
+     "doc": "",
+     "args": [
+      "thing"
+     ]
     },
     {
      "name": "locked_away",
-     "doc": ""
+     "doc": "",
+     "args": [
+      "thing"
+     ]
     },
     {
      "name": "lost",
-     "doc": ""
+     "doc": "",
+     "args": []
     },
     {
      "name": "timeout",
-     "doc": ""
+     "doc": "",
+     "args": []
     },
     {
      "name": "cmd_stand",
-     "doc": ""
+     "doc": "",
+     "args": []
     },
     {
      "name": "cmd_sit",
-     "doc": ""
+     "doc": "",
+     "args": []
     },
     {
      "name": "cmd_lie",
-     "doc": ""
+     "doc": "",
+     "args": []
     },
     {
      "name": "cmd_turn",
-     "doc": ""
+     "doc": "",
+     "args": [
+      "side"
+     ]
     },
     {
      "name": "cmd_move",
-     "doc": ""
+     "doc": "",
+     "args": [
+      "way"
+     ]
     },
     {
      "name": "cmd_paw",
-     "doc": ""
+     "doc": "",
+     "args": []
     },
     {
      "name": "busy",
-     "doc": ""
+     "doc": "",
+     "args": []
     },
     {
      "name": "cmd_go",
-     "doc": ""
+     "doc": "",
+     "args": [
+      "place"
+     ]
     },
     {
      "name": "cmd_find",
-     "doc": ""
+     "doc": "",
+     "args": [
+      "thing"
+     ]
     },
     {
      "name": "cmd_follow",
-     "doc": ""
+     "doc": "",
+     "args": []
     },
     {
      "name": "cmd_stop",
-     "doc": ""
+     "doc": "",
+     "args": []
     },
     {
      "name": "cmd_cancel",
-     "doc": ""
+     "doc": "",
+     "args": []
     },
     {
      "name": "cmd_query",
-     "doc": ""
+     "doc": "",
+     "args": [
+      "thing"
+     ]
     },
     {
      "name": "cmd_look",
-     "doc": ""
+     "doc": "",
+     "args": [
+      "place"
+     ]
     },
     {
      "name": "cmd_time",
-     "doc": ""
+     "doc": "",
+     "args": []
     },
     {
      "name": "cmd_date",
-     "doc": ""
+     "doc": "",
+     "args": []
     },
     {
      "name": "cmd_chat",
-     "doc": ""
+     "doc": "",
+     "args": []
     },
     {
      "name": "cmd_unknown",
-     "doc": ""
+     "doc": "",
+     "args": []
     },
     {
      "name": "done",
-     "doc": ""
+     "doc": "",
+     "args": [
+      "act"
+     ]
     },
     {
      "name": "refused",
-     "doc": ""
+     "doc": "",
+     "args": [
+      "act"
+     ]
     },
     {
      "name": "progress",
-     "doc": ""
+     "doc": "",
+     "args": [
+      "act"
+     ]
     },
     {
      "name": "expired",
-     "doc": ""
+     "doc": "",
+     "args": [
+      "act"
+     ]
     },
     {
      "name": "cancelled",
-     "doc": ""
+     "doc": "",
+     "args": [
+      "act"
+     ]
     }
    ],
    "missing": {

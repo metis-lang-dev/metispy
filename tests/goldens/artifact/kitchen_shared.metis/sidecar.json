@@ -301,43 +301,53 @@
    "atoms": [
     {
      "name": "hand_free",
-     "doc": "a free hand"
+     "doc": "a free hand",
+     "args": []
     },
     {
      "name": "held_onion",
-     "doc": "an onion in hand"
+     "doc": "an onion in hand",
+     "args": []
     },
     {
      "name": "held_dish",
-     "doc": "a dish in hand"
+     "doc": "a dish in hand",
+     "args": []
     },
     {
      "name": "held_soup",
-     "doc": "a soup in hand"
+     "doc": "a soup in hand",
+     "args": []
     },
     {
      "name": "pot_space",
-     "doc": "room in the pot"
+     "doc": "room in the pot",
+     "args": []
     },
     {
      "name": "pot_onion",
-     "doc": "onions in the pot"
+     "doc": "onions in the pot",
+     "args": []
     },
     {
      "name": "cooking",
-     "doc": "a soup cooking"
+     "doc": "a soup cooking",
+     "args": []
     },
     {
      "name": "ready",
-     "doc": "a soup ready"
+     "doc": "a soup ready",
+     "args": []
     },
     {
      "name": "served",
-     "doc": "soups served"
+     "doc": "soups served",
+     "args": []
     },
     {
      "name": "turn",
-     "doc": "the world's turn: one action per tick"
+     "doc": "the world's turn: one action per tick",
+     "args": []
     }
    ],
    "missing": {

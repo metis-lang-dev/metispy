@@ -133,6 +133,15 @@ def _words(doc: str):
     return " ".join(text), tags
 
 
+def _atom_entry(d) -> dict:
+    """A pred in the script (metisc sidecar.ml): its doc, its declared
+    argument types in order, and its marks when it has any (spec 21)."""
+    e = {"name": d.name, "doc": d.doc, "args": list(d.args)}
+    if d.marks:
+        e["marks"] = [{"name": m, "args": list(a)} for m, a in d.marks]
+    return e
+
+
 def _side(atoms):
     """Atoms of one side of a clause by name, multiplicity folded, in
     order ($-premises kept: needed, not consumed)."""
@@ -181,7 +190,7 @@ def script_of(card: dict) -> dict:
         preds = [d for d in preds if d.name in used]
     return {"name": card["name"], "relation": card["relation"],
             "text": card["text"], "clauses": clauses,
-            "atoms": [{"name": d.name, "doc": d.doc} for d in preds],
+            "atoms": [_atom_entry(d) for d in preds],
             "missing": {"clause_doc": [c["name"] for c in clauses
                                        if not c["doc"]],
                         "atom_doc": [d.name for d in preds if not d.doc]}}

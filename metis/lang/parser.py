@@ -22,7 +22,8 @@ _TOKEN = re.compile(r"""
     (?P<horn>:-) |
     (?P<ne><>) |
     (?P<first>@first(?![A-Za-z0-9_-])) |
-    (?P<weight>@w) |
+    (?P<weight>@w(?![A-Za-z_-])) |
+    (?P<mark>@[A-Za-z][A-Za-z0-9_-]*) |
     (?P<range>\.\.) |
     (?P<num>\d+\.\d+|\.\d+|\d+) |
     (?P<ident>[A-Za-z][A-Za-z0-9_-]*) |
@@ -500,9 +501,22 @@ def _parse(text: str) -> ast.Catalog:
             args = p.sig_args()
             p.punct(":")
             space = p.expect("ident")
+            # its marks (spec 00 §pred): @NAME or @NAME(a, b), carried to
+            # the sidecar for the host; the language reads none
+            marks = []
+            while True:
+                k, v = p.peek()
+                if k == "mark":
+                    p.next()
+                    marks.append((v[1:], p.sig_args()))
+                elif k in ("weight", "first"):
+                    p.err(f"pred {pname}: @w and @first are marks of a "
+                          f"rule or a link, not of a pred")
+                else:
+                    break
             p.punct(".")
             decls.append(ast.PredDecl(pname, args, space, p.take_docs(),
-                                      *at))
+                                      *at, marks=tuple(marks)))
         elif v in ("family", "invariant") and p.peek(1)[0] == "ident" \
                 and p.peek(2) == ("punct", "("):
             # the closure declarations (CHECKS.md §4): `family NAME (p q

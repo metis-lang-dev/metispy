@@ -214,35 +214,47 @@
    "atoms": [
     {
      "name": "moist",
-     "doc": ""
+     "doc": "",
+     "args": []
     },
     {
      "name": "dry",
-     "doc": ""
+     "doc": "",
+     "args": []
     },
     {
      "name": "cmd_water",
-     "doc": ""
+     "doc": "",
+     "args": []
     },
     {
      "name": "cmd_check",
-     "doc": ""
+     "doc": "",
+     "args": []
     },
     {
      "name": "done",
-     "doc": ""
+     "doc": "",
+     "args": [
+      "water"
+     ]
     },
     {
      "name": "checked",
-     "doc": ""
+     "doc": "",
+     "args": [
+      "soil"
+     ]
     },
     {
      "name": "sun",
-     "doc": ""
+     "doc": "",
+     "args": []
     },
     {
      "name": "visitor",
-     "doc": ""
+     "doc": "",
+     "args": []
     }
    ],
    "missing": {
