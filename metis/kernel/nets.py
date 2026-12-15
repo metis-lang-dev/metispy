@@ -53,7 +53,8 @@ def _clause_key(c):
 
 def _link_key(lk):
     return ("link", lk.pre, lk.post, _items(lk.consume),
-            _items(lk.produce), _items(lk.persist), float(lk.weight))
+            _items(lk.produce), _items(lk.persist), float(lk.weight)) \
+        + (("first",) if lk.first else ())
 
 
 def _event_key(kind, stage, ev):
@@ -97,7 +98,7 @@ def _clause_line(c) -> str:
 
 
 def _link_line(lk) -> str:
-    return (f"l {lk.pre} {lk.post} ; {_mset_line(lk.consume)} ; "
+    return (f"{'f' if lk.first else 'l'} {lk.pre} {lk.post} ; {_mset_line(lk.consume)} ; "
             f"{_mset_line(lk.produce)} ; {_mset_line(lk.persist)} ; "
             f"w {lk.weight:.17g}")
 

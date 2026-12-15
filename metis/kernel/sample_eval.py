@@ -17,6 +17,7 @@ import random
 from typing import Dict, List
 
 from .filter import DONE, apply_event
+from .clause import TIERS, tier_of
 from .program import Program, State
 from .weight import choice_weight
 
@@ -28,9 +29,9 @@ class SampledProjection:
         self.steps = steps
         self.n = n
         events = program.events()
-        by_tier: Dict[str, list] = {}
+        by_tier: Dict[tuple, list] = {}
         for i, (k, s, ev) in enumerate(events):
-            by_tier.setdefault((k, s), []).append((i, ev))
+            by_tier.setdefault((tier_of(k, ev), s), []).append((i, ev))
         rng = random.Random(seed)
         final: Dict[State, int] = {}
         hist: List[Dict[State, int]] = \
@@ -45,13 +46,13 @@ class SampledProjection:
             for t in range(1, steps + 1):
                 if stage != DONE:
                     chosen = None
-                    for kind in ("clause", "link"):
+                    for tier in TIERS:
                         ws = [(i, choice_weight(ev, counts))
-                              for i, ev in by_tier.get((kind, stage),
+                              for i, ev in by_tier.get((tier, stage),
                                                        ())]
                         ws = [(i, w) for i, w in ws if w > 0]
                         if ws and policy is not None \
-                                and kind == "clause":
+                                and tier == 0:
                             ws = [(i, w) for i, w
                                   in policy(stage, counts, ws)
                                   if w > 0]

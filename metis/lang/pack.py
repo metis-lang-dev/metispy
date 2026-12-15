@@ -48,6 +48,8 @@ def to_pack(doc: CatalogDoc) -> dict:
             else:
                 d["payload"]["pre"] = p.pre
                 d["payload"]["post"] = p.post
+                if p.first:
+                    d["payload"]["first"] = True
         elif e.kind == "horn":
             d["payload"] = {"name": p.name,
                             "head": [p.head[0], list(p.head[1])],
@@ -103,7 +105,7 @@ def from_pack(pack: dict) -> CatalogDoc:
                 persist=_unpats(p["persist"]),
                 guards=_unpats(p["guards"]),
                 distinct=[tuple(x) for x in p["distinct"]],
-                weight=p["weight"])
+                weight=p["weight"], first=p.get("first", False))
         elif d["kind"] == "horn":
             payload = HornClause(p["name"],
                                  (p["head"][0], tuple(p["head"][1])),

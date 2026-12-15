@@ -12,6 +12,7 @@ exact evaluation draw from ONE measure."""
 import random
 from typing import Dict, Tuple
 
+from .clause import TIERS, tier_of
 from .program import Program, State, pack_counts
 from .weight import choice_weight
 
@@ -42,12 +43,12 @@ def run_trace(program: Program, steps: int, rng: random.Random,
         if stage == DONE:
             break
         chosen = None
-        for kind in ("clause", "link"):
+        for tier in TIERS:
             ws = [(i, choice_weight(ev, counts))
                   for i, (k, s, ev) in enumerate(events)
-                  if k == kind and s == stage]
+                  if tier_of(k, ev) == tier and s == stage]
             ws = [(i, w) for i, w in ws if w > 0]
-            if ws and policy is not None and kind == "clause":
+            if ws and policy is not None and tier == 0:
                 ws = [(i, w) for i, w in policy(stage, counts, ws)
                       if w > 0]
             if ws:

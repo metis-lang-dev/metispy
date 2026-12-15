@@ -43,6 +43,7 @@ from dataclasses import replace
 from typing import Callable, Dict, List, NamedTuple, Optional, Tuple
 
 from metis.kernel import ForwardProjection
+from metis.kernel.clause import TIERS, tier_of
 from metis.kernel.filter import DONE, StateBudgetExceeded
 from metis.kernel.program import Program
 from metis.kernel.refsample import SplitMix64
@@ -199,7 +200,7 @@ class _Sim:
         self.events = prog.events()
         self.by = {}
         for i, (k, s, ev) in enumerate(self.events):
-            self.by.setdefault((s, k), []).append(ev)
+            self.by.setdefault((s, tier_of(k, ev)), []).append(ev)
         self.stage0, self.init = prog.init_stage, dict(prog.init)
         self.outcome, self.readout = outcome, readout
         self.steps = (readout[1] if readout[0] != "frame" else frame_cap)
@@ -218,12 +219,12 @@ class _Sim:
             if cone_ns is not None and self.readout[0] != "frame" \
                     and n_cone >= self.steps:
                 break
-            pick, ws, kind = None, [], None
-            for kind in ("clause", "link"):
+            pick, ws = None, []
+            for tier in TIERS:
                 ws = [(ev, choice_weight(ev, c))
-                      for ev in self.by.get((stage, kind), ())]
+                      for ev in self.by.get((stage, tier), ())]
                 ws = [(ev, w) for ev, w in ws if w > 0]
-                if ws and self.price is not None and kind == "clause":
+                if ws and self.price is not None and tier == 0:
                     ws = priced(ws, lambda ev: ev.name, c, self.price)
                 if ws:
                     break
@@ -239,7 +240,7 @@ class _Sim:
                     if t < acc:
                         pick = ev
                         break
-                if kind == "link":
+                if tier > 0:
                     stage = pick.post
             if pick is None:
                 settled = True

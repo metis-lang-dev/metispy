@@ -40,3 +40,16 @@ class Link:
     produce: Dict[str, int] = field(default_factory=dict)
     persist: Dict[str, int] = field(default_factory=dict)
     weight: float = 1.0
+    first: bool = False        # `@first`: before the stage's other links
+
+
+# the tiers of a step, in order: a stage's clauses, its links marked
+# `@first`, its other links. The first with an event that can fire is the one
+# drawn from (docs: metis-lang spec 06 §4)
+TIERS = (0, 1, 2)
+
+
+def tier_of(kind: str, ev) -> int:
+    """The tier of an event of a program's table, by its kind there."""
+    return 0 if kind == "clause" else -1 if kind != "link" \
+        else 1 if ev.first else 2

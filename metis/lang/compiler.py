@@ -948,7 +948,9 @@ def compile_catalog(cat: ast.Catalog,
                 payload=LinkSchema(
                     d.name, pre=d.pre, post=d.post, vars=vars_,
                     consume=lconsume, guards=lguards, persist=lpersist,
-                    produce=[_pattern(a) for a in d.post_atoms])))
+                    produce=[_pattern(a) for a in d.post_atoms],
+                    weight=1.0 if d.weight is None else d.weight,
+                    first=d.first)))
 
     # the closure declarations (CHECKS.md §4): in one pass, in this
     # order (metisc mirrors it): a family's unknown member, an

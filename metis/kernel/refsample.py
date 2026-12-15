@@ -13,6 +13,7 @@ in-repo gates; this one is the cross-language artifact rung."""
 from typing import Dict, List, Optional, Tuple
 
 from .nets import _clause_line, _link_line
+from .clause import TIERS, tier_of
 from .program import Program, State, pack_counts
 from .weight import choice_weight
 
@@ -68,12 +69,12 @@ def run_trace(program: Program, steps: int, seed: int,
         if stage == DONE:
             break
         chosen = None
-        for kind in ("clause", "link"):
+        for tier in TIERS:
             ws = [(i, choice_weight(ev, counts))
                   for i, (k, s, ev) in enumerate(events)
-                  if k == kind and s == stage]
+                  if tier_of(k, ev) == tier and s == stage]
             ws = [(i, w) for i, w in ws if w > 0]
-            if ws and policy is not None and kind == "clause":
+            if ws and policy is not None and tier == 0:
                 ws = [(i, w) for i, w in policy(stage, counts, ws)
                       if w > 0]
             if ws:
@@ -122,11 +123,11 @@ class TraceSampler:
         for _, _, ev in self.events:
             for a in set(ev.consume) | set(ev.persist):
                 freq[a] = freq.get(a, 0) + 1
-        # (stage, kind) -> (no premise, {rarest premise: [compiled event]});
+        # (stage, tier) -> (no premise, {rarest premise: [compiled event]});
         # a compiled event: (index, prior, consume items, persist items)
         index = {}
         for i, (kind, stage, ev) in enumerate(self.events):
-            always, by = index.setdefault((stage, kind), ([], {}))
+            always, by = index.setdefault((stage, tier_of(kind, ev)), ([], {}))
             c = (i, ev.weight, tuple(ev.consume.items()), tuple(ev.persist.items()))
             prem = set(ev.consume) | set(ev.persist)
             if not prem:
@@ -135,8 +136,8 @@ class TraceSampler:
                 by.setdefault(min(prem, key=lambda a: (freq[a], a)), []).append(c)
         self.index = index
 
-    def _tier(self, stage, kind, counts):
-        always, by = self.index.get((stage, kind), ((), {}))
+    def _tier(self, stage, tier, counts):
+        always, by = self.index.get((stage, tier), ((), {}))
         cand = list(always)
         for a in counts:
             got = by.get(a)
@@ -175,9 +176,9 @@ class TraceSampler:
             if stage == DONE:
                 break
             chosen = None
-            for kind in ("clause", "link"):
-                ws = self._tier(stage, kind, counts)
-                if ws and policy is not None and kind == "clause":
+            for tier in TIERS:
+                ws = self._tier(stage, tier, counts)
+                if ws and policy is not None and tier == 0:
                     ws = [(i, w) for i, w in policy(stage, counts, ws)
                           if w > 0]
                 if ws:

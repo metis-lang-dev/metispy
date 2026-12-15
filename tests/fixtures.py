@@ -54,3 +54,21 @@ def staged():
 
 ALL = {"race": (race, 4), "ff": (ff, 3), "persist": (persist, 2),
        "staged": (staged, 5)}
+
+
+def first():
+    """Two links can go once 'work' is quiet: the marked one does, each time;
+    the other two draw against each other when its atom is gone."""
+    return Program(
+        stages={"work": [Clause("w", consume={"t": 1}, produce={"d": 1})],
+                "finish": []},
+        links=[Link("judge", pre="work", post="finish",
+                    consume={"d": 1}, produce={"flag": 1}),
+               Link("tell", pre="work", post="work", consume={"d": 2},
+                    produce={"told": 1}, first=True),
+               Link("rest", pre="work", post="finish", weight=3.0)],
+        init_stage="work", init={"t": 3})
+
+
+# not in ALL: the oracle the others are held to knows no mark
+MARKED = {"first": (first, 6)}

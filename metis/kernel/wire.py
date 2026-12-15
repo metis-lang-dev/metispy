@@ -69,6 +69,10 @@ def emit_program(prog, steps: int,
             out.append(f"B guard {name}")
         for name in sorted(ports.weights):
             out.append(f"B weight {name}")
+    if any(lk.first for lk in prog.links):
+        # a runtime from before the mark stops at a record it does not know,
+        # and runs what it has: it refuses this one
+        out.append("B needs first")
 
     def sections(ev):
         s = ""
@@ -89,7 +93,8 @@ def emit_program(prog, steps: int,
             wsec = f" ; w {factor} {1 if compl else 0}"
             for a in args:
                 wsec += f" {a}"
-        out.append(f"E {stage_idx[stage]} {post} {weight_text(ev.weight)} "
+        tag = "F" if kind == "link" and ev.first else "E"
+        out.append(f"{tag} {stage_idx[stage]} {post} {weight_text(ev.weight)} "
                    f"{ev.name.replace(' ', '_')}{sections(ev)}{wsec}")
     init = " ".join(f"{a} {n}" for a, n in sorted(prog.init.items()))
     out.append(f"I {init}")

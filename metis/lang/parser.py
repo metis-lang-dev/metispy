@@ -21,6 +21,7 @@ _TOKEN = re.compile(r"""
     (?P<arrow>-o(?![A-Za-z0-9_-])) |
     (?P<horn>:-) |
     (?P<ne><>) |
+    (?P<first>@first(?![A-Za-z0-9_-])) |
     (?P<weight>@w) |
     (?P<range>\.\.) |
     (?P<num>\d+\.\d+|\.\d+|\d+) |
@@ -352,9 +353,20 @@ class _P:
         if self.peek() == ("punct", "*"):
             self.next()
             post_atoms = self.atoms_star(self.atom)
+        weight = None
+        if self.peek()[0] == "weight":
+            self.next()
+            w = self.weight()
+            if w.factor is not None:
+                self.err(f"a link's '@w' is a number: '{w.factor}' is a "
+                         f"port (link {name})")
+            weight = w.value
+        first = self.peek()[0] == "first"
+        if first:
+            self.next()
         self.punct(".")
         return ast.LinkDecl(name, layer, doc, pre, pre_atoms, post,
-                            post_atoms, line=line, col=col)
+                            post_atoms, weight, first, line=line, col=col)
 
 
 def parse(text: str, file: str = "") -> ast.Catalog:

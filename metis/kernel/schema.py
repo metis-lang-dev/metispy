@@ -85,3 +85,4 @@ class LinkSchema:
     guards: List[Pattern] = field(default_factory=list)
     distinct: List[Tuple[str, str]] = field(default_factory=list)
     weight: float = 1.0
+    first: bool = False        # `@first`: before the stage's other links

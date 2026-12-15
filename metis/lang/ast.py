@@ -86,6 +86,8 @@ class LinkDecl:
     pre_atoms: Tuple[Atom, ...]
     post: str
     post_atoms: Tuple[Atom, ...]
+    weight: Optional[float] = None    # `@w 3`: its odds against the links it is drawn with
+    first: bool = False        # `@first`: before the stage's other links
     line: int = field(default=0, compare=False, repr=False)
     col: int = field(default=0, compare=False, repr=False)
     file: str = field(default="", compare=False, repr=False)
@@ -336,7 +338,9 @@ def decl_line(d) -> str:
             f"{d.pre} * {_atoms(d.pre_atoms)}"
         post = d.post if not d.post_atoms else \
             f"{d.post} * {_atoms(d.post_atoms)}"
-        return f"qui {d.name} [{d.layer}] : {pre} -o {post}."
+        first = " @first" if d.first else ""
+        w = "" if d.weight is None else f" @w {d.weight:g}"
+        return f"qui {d.name} [{d.layer}] : {pre} -o {post}{w}{first}."
     raise TypeError(f"decl_line: {type(d).__name__}")
 
 

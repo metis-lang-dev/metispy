@@ -26,6 +26,7 @@ from pathlib import Path
 
 from metis.kernel import (STATE_BUDGET, ForwardProjection,
                           StateBudgetExceeded, program_key)
+from metis.kernel.clause import TIERS, tier_of
 from metis.kernel.refsample import (DONE, SplitMix64, canonical_events,
                                     choice_weight, run_trace)
 from metis.lang import compile_catalog, parse, resolve_includes
@@ -891,12 +892,12 @@ class Repl(PlanVerbs, LoopVerbs, Cmd):
         enabled clauses of the current stage, else its links."""
         if self.stage == DONE:
             return []
-        for kind in ("clause", "link"):
+        for tier in TIERS:
             ws = [(i, choice_weight(self.events_tbl[i][2], self.counts))
-                  for i in self._maybe_enabled(kind, self.stage)
+                  for i in self._maybe_enabled(tier, self.stage)
                   if not self._masked(self.events_tbl[i][2].name)]
             ws = [(i, w) for i, w in ws if w > 0]
-            if ws and self.pricer is not None and kind == "clause":
+            if ws and self.pricer is not None and tier == 0:
                 from metis.lang.cone import priced
                 ws = priced(ws, lambda i: self.events_tbl[i][2].name,
                             self.counts, self.pricer)
@@ -904,8 +905,8 @@ class Repl(PlanVerbs, LoopVerbs, Cmd):
                 return ws
         return []
 
-    def _maybe_enabled(self, kind, stage):
-        """The events of (kind, stage) that MAY be enabled now, in table
+    def _maybe_enabled(self, tier, stage):
+        """The events of (tier, stage) that MAY be enabled now, in table
         order: those that need nothing, and those every atom of which
         (consumed or read) is held — an event missing any atom it needs
         has weight 0, so the tier is the same as weighing every event of
@@ -923,7 +924,7 @@ class Repl(PlanVerbs, LoopVerbs, Cmd):
                 needs = set(ev.consume) | set(ev.persist)
                 missing.append(len(needs))
                 if not needs:
-                    free.setdefault((k, s), []).append(i)
+                    free.setdefault((tier_of(k, ev), s), []).append(i)
                 for a in needs:
                     by.setdefault(a, []).append(i)
             # (table, length, atom -> events, missing counts, no-need
@@ -931,20 +932,24 @@ class Repl(PlanVerbs, LoopVerbs, Cmd):
             cidx = self.__dict__["_cidx"] = [tbl, len(tbl), by, missing,
                                              free, set(), {}]
         _, _, by, missing, free, held, enabled = cidx
+
+        def at(i):
+            k, s, ev = tbl[i]
+            return tier_of(k, ev), s
         now = {a for a, n in self.counts.items() if n > 0}
         for a in held - now:
             for i in by.get(a, ()):
                 if missing[i] == 0:
-                    enabled[tbl[i][:2]].discard(i)
+                    enabled[at(i)].discard(i)
                 missing[i] += 1
         for a in now - held:
             for i in by.get(a, ()):
                 missing[i] -= 1
                 if missing[i] == 0:
-                    enabled.setdefault(tbl[i][:2], set()).add(i)
+                    enabled.setdefault(at(i), set()).add(i)
         cidx[5] = now
-        return sorted(free.get((kind, stage), []) +
-                      list(enabled.get((kind, stage), ())))
+        return sorted(free.get((tier, stage), []) +
+                      list(enabled.get((tier, stage), ())))
 
     def _fire(self, i, how="sampled", ws=None):
         """Fire event i; `ws` = the tier it was chosen from (computed

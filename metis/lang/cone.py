@@ -30,6 +30,7 @@ from typing import Callable, Dict, FrozenSet, Iterable, NamedTuple, \
     Optional, Tuple
 
 from metis.kernel import ForwardProjection
+from metis.kernel.clause import TIERS, tier_of
 from metis.kernel.filter import DONE, StateBudgetExceeded, apply_event
 from metis.kernel.nets import program_key
 from metis.kernel.program import Program, pack_counts
@@ -201,11 +202,11 @@ def _tier(events, by_stage, stage, counts, price=None):
     as the sampler's policy hook does."""
     if stage == DONE:
         return [(None, 1.0)]
-    for kind in ("clause", "link"):
+    for tier in TIERS:
         ws = [(i, choice_weight(ev, counts))
-              for i, ev in by_stage.get((stage, kind), ())]
+              for i, ev in by_stage.get((stage, tier), ())]
         ws = [(i, w) for i, w in ws if w > 0]
-        if ws and price is not None and kind == "clause":
+        if ws and price is not None and tier == 0:
             ws = priced(ws, lambda i: events[i][2].name, counts, price)
         tot = sum(w for _, w in ws)
         if tot > 0:
@@ -227,7 +228,7 @@ def full_readout(prog: Program, cone_names: FrozenSet[str],
                             if ev.name in cone_names)
     by_stage: Dict[tuple, list] = {}
     for i, (k, s, ev) in enumerate(events):
-        by_stage.setdefault((s, k), []).append((i, ev))
+        by_stage.setdefault((s, tier_of(k, ev)), []).append((i, ev))
     a, neg = outcome.lstrip("!"), outcome.startswith("!")
     start = (prog.init_stage, pack_counts(prog.init), 0)
     dist = {start: 1.0}

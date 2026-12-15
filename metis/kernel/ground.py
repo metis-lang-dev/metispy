@@ -209,7 +209,7 @@ def ground_link(schema: LinkSchema, sig: Signature,
                         consume=multiset(schema.consume, subst, atoms),
                         produce=multiset(schema.produce, subst, atoms),
                         persist=multiset(schema.persist, subst, atoms),
-                        weight=schema.weight))
+                        weight=schema.weight, first=schema.first))
     return out
 
 

@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import Dict, List, Optional, Tuple
 
+from .clause import TIERS, tier_of
 from .filter import DONE
 from .weight import transition_count
 
@@ -292,9 +293,9 @@ def run(doc, prog, init: Dict[str, int], dirs: List[List[str]], brute: bool = Fa
 
     def weight(i, t):
         return at_step(w_rows[i], t)
-    tiers: Dict[Tuple[str, str], List[int]] = {}
+    tiers: Dict[Tuple[int, str], List[int]] = {}
     for i, (kind, stage, _) in enumerate(rows):
-        tiers.setdefault((kind, stage), []).append(i)
+        tiers.setdefault((tier_of(kind, rows[i][2]), stage), []).append(i)
     touched = set()
     for _, _, ev in rows:
         touched.update(ev.consume, ev.produce, ev.persist)
@@ -398,16 +399,16 @@ def run(doc, prog, init: Dict[str, int], dirs: List[List[str]], brute: bool = Fa
         if st.stage == DONE:
             return [(None, ONE)]
 
-        def weigh(kind):
+        def weigh(tier):
             out = []
-            for i in tiers.get((kind, st.stage), ()):
+            for i in tiers.get((tier, st.stage), ()):
                 n = transition_count(rows[i][2], st.counts)
                 if n:
                     w = weight(i, t) * n
                     if w:
                         out.append((i, w))
             return out
-        ws = weigh("clause") or weigh("link")
+        ws = next((w for w in map(weigh, TIERS) if w), [])
         if not ws:
             return [(None, ONE)]
         tot = sum((w for _, w in ws), ZERO)

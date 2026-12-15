@@ -6,10 +6,11 @@ supported on the REACHABLE states only; filtering the distribution over
 that support is exact inference on the denoted k-step DBN (the ll2pg
 three-evaluator equality, carried here as the oracle-parity tests).
 
-CHOICE per state: three tiers —
+CHOICE per state, by tier —
   1. enabled clauses of the active stage, P ∝ prior × transition count,
      reweightable/prunable by the policy hook;
-  2. at quiescence (tier 1 empty): enabled links of the stage;
+  2. at quiescence (tier 1 empty): enabled links of the stage, those
+     marked `@first` before the others;
   3. else: done — absorbing, counts frozen.
 
 The policy hook `policy(stage, counts, candidates)` receives
@@ -20,6 +21,7 @@ exact."""
 
 from typing import Dict, List, Optional
 
+from .clause import TIERS, tier_of
 from .program import Program, State, pack_counts
 from .weight import choice_weight
 
@@ -77,7 +79,7 @@ class ForwardProjection:
         self.events = program.events()
         self.event_dists: List[List[float]] = []
 
-        # per (stage, kind): events indexed by their RAREST premise atom
+        # per (stage, tier): events indexed by their RAREST premise atom
         # (consume OR persist — an absent persist atom zeroes count**n
         # exactly as an absent consume atom zeroes the falling factorial),
         # so a state only inspects events that could possibly be enabled
@@ -88,9 +90,9 @@ class ForwardProjection:
         # tragedy, 14800 events, 8136 of them persist-only, 94 s -> s).
         self._tier_index = {}
         for stage in program.stage_names:
-            for kind in ("clause", "link"):
+            for t in TIERS:
                 tier = [(i, ev) for i, (k, s, ev) in enumerate(self.events)
-                        if k == kind and s == stage]
+                        if tier_of(k, ev) == t and s == stage]
                 freq: Dict[str, int] = {}
                 for _, ev in tier:
                     for a in (*ev.consume, *ev.persist):
@@ -103,7 +105,7 @@ class ForwardProjection:
                         index.setdefault(key, []).append((i, ev))
                     else:
                         rest.append((i, ev))
-                self._tier_index[(stage, kind)] = (index, rest)
+                self._tier_index[(stage, t)] = (index, rest)
         # every state's candidates in the NORMATIVE order
         # (refsample.canonical_events): a counts dict comes from a
         # frozenset, whose order follows python's string hashing, so the
@@ -136,19 +138,19 @@ class ForwardProjection:
         if stage == DONE:
             return [(None, 1.0)]
 
-        def candidates(kind):
-            index, rest = self._tier_index[(stage, kind)]
+        def candidates(tier):
+            index, rest = self._tier_index[(stage, tier)]
             out = list(rest)
             for a in counts:
                 out.extend(index.get(a, ()))
             out.sort(key=lambda ie: self._rank[ie[0]])
             return out
 
-        for tierno, kind in ((0, "clause"), (1, "link")):
+        for tier in TIERS:
             ws = [(i, choice_weight(ev, counts))
-                  for i, ev in candidates(kind)]
+                  for i, ev in candidates(tier)]
             ws = [(i, w) for i, w in ws if w > 0]
-            if ws and self.policy is not None and tierno == 0:
+            if ws and self.policy is not None and tier == 0:
                 ws = self.policy(stage, counts, ws)
             tot = sum(w for _, w in ws)
             if tot > 0:

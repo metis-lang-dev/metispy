@@ -180,9 +180,10 @@ class FactoredProgram:
                  if (d := self._deps(ev)) is not None]
         is_link = not cands
         if is_link:
-            cands = [(lk, d) for lk in self.program.links
+            links = [(lk, d) for lk in self.program.links
                      if lk.pre == stage
                      and (d := self._deps(lk)) is not None]
+            cands = [(lk, d) for lk, d in links if lk.first] or links
             if not cands:
                 return None
             posts = {lk.post for lk, _ in cands}
