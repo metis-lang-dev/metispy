@@ -26,8 +26,8 @@ from .ground import ground_program
 from .horn import HornClause, HornDB
 from .program import Program
 from .schema import ClauseSchema, LinkSchema, Signature
-from .types import (Tree, children, is_open, is_type_atom, members, missing,
-                    star, static_world, under)
+from .types import (Tree, children, is_open, is_type_atom, members,
+                    star, static_world, under, wrong_rows)
 from .typing import Namespace, check_entry
 
 KINDS = ("schema", "link", "horn", "prior", "binding")
@@ -180,24 +180,34 @@ class Catalog:
 
     def unimplemented(self, diags: Optional[List[Diagnostic]] = None) \
             -> List[str]:
-        """interface-incomplete (spec 21 §4): one finding per type or
-        constant and static predicate it gives no row of. The interface's
-        own type may lack them: it is a base, no member arrives in it."""
+        """interface-incomplete and interface-many (spec 21 §4): one finding
+        per type or constant and static predicate it gives no row of, or
+        more than the one asked for. The interface's own type may lack
+        them: it is a base, no member arrives in it."""
         from .typing import _emit
         f: List[str] = []
         horn = [e.payload for e in self.entries if e.kind == "horn"]
-        for name, top, t, c, p in missing(self.interfaces, horn, self.tree,
-                                          self.sigs):
+        for name, top, t, c, p, n in wrong_rows(
+                self.interfaces, horn, self.tree, self.sigs):
+            whole = c == star(t)
+            about = (("interface", name), ("type", t),
+                     ("member", t if whole else c), ("pred", p))
+            if n > 1:
+                who = (f"type '{t}' gives" if whole
+                       else f"'{c}' (type {t}) has")
+                _emit(f, diags, "interface-many",
+                      f"interface {name}: {who} {n} rows of {p}, one is "
+                      f"asked for",
+                      self.srcs.get(f"type/{t}"),
+                      about + (("rows", str(n)),))
+                continue
             if c == star(top):
                 continue
-            whole = c == star(t)
             _emit(f, diags, "interface-incomplete",
                   f"interface {name}: type '{t}' gives no row of {p}"
                   if whole else
                   f"interface {name}: '{c}' (type {t}) has no row of {p}",
-                  self.srcs.get(f"type/{t}"),
-                  (("interface", name), ("type", t),
-                   ("member", t if whole else c), ("pred", p)))
+                  self.srcs.get(f"type/{t}"), about)
         return f
 
     def with_members(self, given: Dict[str, List[str]]) -> "Catalog":
@@ -252,8 +262,8 @@ class Catalog:
                 _emit(f, d, "pack-redeclares",
                       f"pack redeclares type '{t}'", src(f"type/{t}"),
                       (("kind", "type"), ("name", t)))
-        for n, _, _ in pack.interfaces:
-            if any(n == b for b, _, _ in self.interfaces):
+        for n, *_ in pack.interfaces:
+            if any(n == b for b, *_ in self.interfaces):
                 _emit(f, d, "pack-redeclares",
                       f"pack redeclares interface '{n}'",
                       src(f"interface/{n}"),

@@ -524,13 +524,18 @@ def _parse(text: str) -> ast.Catalog:
             ty = p.expect("ident")
             p.punct(")")
             p.punct(":")
-            ps = []
+            ps, ones = [], []
             while p.peek()[0] == "ident":
+                # `one p`: exactly one row a member
+                if p.peek() == ("ident", "one") and p.peek(1)[0] == "ident":
+                    p.next()
+                    ones.append(p.peek()[1])
                 ps.append(p.expect("ident"))
             if not ps:
                 p.err(f"interface {iname}: no predicate")
             p.punct(".")
-            decls.append(ast.InterfaceDecl(iname, ty, tuple(ps), *at))
+            decls.append(ast.InterfaceDecl(iname, ty, tuple(ps),
+                                           tuple(ones), *at))
         elif v == "bwd":
             p.next()
             at = p._here()

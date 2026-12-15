@@ -25,7 +25,8 @@ RUNS = (("diag_compile.llp", None), ("diag_kernel.llp", None),
         ("diag_abstract.llp", None), ("diag_closure.llp", None),
         ("diag_types.llp", None),
         ("diag_types_pack.llp", "diag_types_base.llp"),
-        ("diag_interface.llp", None))
+        ("diag_interface.llp", None),
+        ("diag_interface_one.llp", None))
 
 
 def _diags():

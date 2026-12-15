@@ -115,6 +115,7 @@ REGISTRY: Dict[str, Tuple[str, str]] = {
     # ground (spec 12)
     "type-incomplete": ("error", "ground"),
     "interface-incomplete": ("error", "ground"),
+    "interface-many": ("error", "ground"),
     # loop / runtime (step 3)
     "provenance-shape": ("warning", "loop"),
     # spec 21: the program is sound, and only a table of its events is refused
@@ -325,6 +326,9 @@ HINTS: Dict[str, str] = {
         "above or under it",
     "interface-incomplete":
         "say it once for the type: `{pred}(…, X, …) :- X : {type}.`",
+    "interface-many":
+        "leave one row of {pred}: rows add up, so a type under {type} has "
+        "its rows too",
     "type-open":
         "serve the rules (`metisc --rules`), or ground them over stated "
         "members (`--members {type}=a,b`)",

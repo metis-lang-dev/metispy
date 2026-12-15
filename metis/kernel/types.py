@@ -77,23 +77,27 @@ def static_world(clauses: List[HornClause], tree: Tree,
         for p in named for c in members(tree, p[1:], own)]
 
 
-def missing(interfaces, clauses, tree: Tree, sigs):
-    """What lacks a row: (interface, its type, the type, a constant or
-    `*type`, the predicate), in metisc's order."""
+def wrong_rows(interfaces, clauses, tree: Tree, sigs):
+    """What has not the rows an interface asks for: (interface, its type,
+    the type, a constant or `*type`, the predicate, how many rows): none,
+    or more than one where it asks for `one`; in metisc's order."""
     if not interfaces:
         return []
     db = HornDB(static_world(clauses, tree, with_stars))
 
-    def has(p, i, n, c):
-        return db.derivable(
-            (p, tuple(c if k == i else f"?{k}" for k in range(n))))
+    def rows(p, i, n, c, one):
+        goal = (p, tuple(c if k == i else f"?{k}" for k in range(n)))
+        if one:
+            return sum(1 for _ in db.solutions((goal,)))
+        return int(db.derivable(goal))
     out = []
-    for name, top, preds in interfaces:
-        at = [(p, position(tree, top, sigs[p]), len(sigs[p]))
+    for name, top, preds, ones in interfaces:
+        at = [(p, position(tree, top, sigs[p]), len(sigs[p]), p in ones)
               for p in preds]
         for t, entry in tree.items():
             if under(tree, t, top):
-                out.extend((name, top, t, c, p)
+                out.extend((name, top, t, c, p, got)
                            for c in with_stars(t, entry)
-                           for p, i, n in at if not has(p, i, n, c))
+                           for p, i, n, one in at
+                           if (got := rows(p, i, n, c, one)) != 1)
     return out

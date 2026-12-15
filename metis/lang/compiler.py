@@ -668,7 +668,8 @@ def compile_catalog(cat: ast.Catalog,
                     f"interface {d.name}: '{q}' is no static predicate "
                     f"over {d.type}",
                     (("interface", d.name), ("pred", q), ("type", d.type)))
-        interfaces.append((d.name, d.type, tuple(fit)))
+        interfaces.append((d.name, d.type, tuple(fit),
+                           tuple(q for q in d.ones if q in fit)))
 
     def type_atoms(emit, atoms):
         """An `X : t` premise names a declared type."""
