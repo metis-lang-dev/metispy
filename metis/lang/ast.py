@@ -42,6 +42,19 @@ class Distinct:
 
 
 @dataclass(frozen=True)
+class Not:
+    """`~p` in a premise: p one of a declared pair (a two-member family, or
+    an invariant summing to 1, neither member taking arguments); read as
+    `$q`, its partner. resolve_includes and compile_catalog rewrite it;
+    what is left is the finding negation-not-pair (metis-lang spec/00
+    §5b). Nothing of it reaches the program, its key or the wire."""
+    atom: Atom
+
+    def __str__(self):
+        return f"~{self.atom}"
+
+
+@dataclass(frozen=True)
 class Weight:
     value: Optional[float] = None        # static @w 0.55
     factor: Optional[str] = None         # port  @w beh(ego,keep)
@@ -61,7 +74,7 @@ class Rule:
     name: str
     layer: str
     doc: str
-    body: Tuple[Union[Atom, Distinct], ...]
+    body: Tuple[Union[Atom, Distinct, Not], ...]
     head: Tuple[Atom, ...]
     weight: Optional[Weight] = None
     # source line (diagnostics only: excluded from equality/hash, so

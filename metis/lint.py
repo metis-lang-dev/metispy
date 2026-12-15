@@ -107,6 +107,8 @@ def _norm(atoms) -> Tuple:
     for a in atoms:
         if isinstance(a, ast.Distinct):
             out.append(("<>", names.get(a.a, a.a), names.get(a.b, a.b)))
+        elif isinstance(a, ast.Not):         # one not a pair: compile refuses it
+            out.append(("~" + a.atom.pred, True, tuple(t(x) for x in a.atom.terms)))
         else:
             out.append((a.pred, a.persist, tuple(t(x) for x in a.terms)))
     return tuple(sorted(map(str, out)))

@@ -79,6 +79,7 @@ REGISTRY: Dict[str, Tuple[str, str]] = {
     # is read, never written; an invariant is a sum every rule keeps
     "family-member-unknown": ("error", "compile"),
     "family-produced": ("error", "compile"),
+    "negation-not-pair": ("error", "compile"),
     "family-unread": ("warning", "compile"),
     "invariant-member-unknown": ("error", "compile"),
     "invariant-broken": ("error", "compile"),
@@ -231,6 +232,10 @@ HINTS: Dict[str, str] = {
     "family-produced":
         "read {members} with $ in {rule}: family {family} is the host's "
         "exclusive reading, no rule writes a member",
+    "negation-not-pair":
+        "write the premise {pred} reads in {rule} as itself (with $), or declare the "
+        "two-member family or invariant (sum 1, no arguments) it is one of: ~p is $q "
+        "only for a pair",
     "family-unread":
         "read a member of family {family} in some rule, or drop the "
         "declaration: a family exists for its readers",

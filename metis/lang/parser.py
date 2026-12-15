@@ -145,6 +145,8 @@ class _P:
             self.next()
             return ast.Atom(":" + self.expect("ident"),
                             (ast.Term("var", v),))
+        if self.peek() == ("punct", "~"):
+            self.err("~p is read only in a rule's premise (spec/00 §5b)")
         persist = False
         if self.peek() == ("punct", "$"):
             self.next()
@@ -169,6 +171,16 @@ class _P:
             self.next()
             b = self.expect("ident")
             return ast.Distinct(a, b)
+        if self.peek() == ("punct", "~"):
+            # `~p`: the other member of p's declared pair, read (metis-lang
+            # spec/00 §5b); already a read, so `~$p` is refused
+            self.next()
+            if self.peek() == ("punct", "$"):
+                self.err("~ reads the other member of a pair: write ~p, not ~$p")
+            if self.peek()[0] == "ident" and self.peek()[1][0].isupper() \
+                    and self.peek(1) == ("punct", ":"):
+                self.err("~ takes a predicate's atom, not a type premise")
+            return ast.Not(self.atom())
         return self.atom()
 
     def atoms_star(self, elem_fn):

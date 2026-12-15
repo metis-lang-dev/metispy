@@ -15,6 +15,7 @@ against a registry {factor: callable(args_tuple, counts) -> float}
 (experience over base distribution) is the stage-10 Registry's job —
 here a plain dict suffices."""
 
+import dataclasses
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
@@ -456,7 +457,78 @@ def resolve_includes(cat: ast.Catalog, base_dir) -> ast.Catalog:
                             decls=tuple(decls)),
                 tuple(n for _, h in hid for n in h))
 
-    return resolve(cat, base_dir, frozenset(), True)[0]
+    r = resolve(cat, base_dir, frozenset(), True)[0]
+    return negate_pairs(PairCtx.of(r.decls), r)
+
+
+# -- `~p`, the other member of a pair (metis-lang spec/00 §5b; compile.ml
+# negation_partner, negate_pairs) ---------------------------------------
+# A family the host publishes exactly-one-of, or an invariant summing to 1,
+# with two members p and q: in every reachable state one of them holds, so
+# `~p` in a premise is `$q`, read. Exact only when neither takes arguments:
+# a pair holds one member PREDICATE, not one per argument (trace families
+# counts any atom of a member), so `~p(a)` would not be `$q(a)`.
+
+@dataclass
+class PairCtx:
+    fams: List          # [(name, members)]
+    invs: List          # [(name, members, total)]
+    sigs: Dict          # pred -> arg types
+
+    @staticmethod
+    def of(decls):
+        return PairCtx(
+            [(d.name, tuple(d.members)) for d in decls if isinstance(d, ast.FamilyDecl)],
+            [(d.name, tuple(d.members), d.total) for d in decls if isinstance(d, ast.InvariantDecl)],
+            {d.name: tuple(d.args) for d in decls if isinstance(d, (ast.PredDecl, ast.BwdDecl))})
+
+
+def negation_partner(ctx: PairCtx, a: ast.Atom):
+    """→ (q, None): p's partner; or (None, why): the finding's words."""
+    p = a.pred
+    pairs = [("family " + n, ms) for n, ms in ctx.fams if len(ms) == 2] \
+        + [("invariant " + n, ms) for n, ms, t in ctx.invs if len(ms) == 2 and t == 1]
+    partners = sorted({ms[1] if ms[0] == p else ms[0] for _, ms in pairs if p in ms})
+    if len(partners) == 1:
+        q = partners[0]
+        if a.terms or ctx.sigs.get(p) or ctx.sigs.get(q):
+            return None, (f"~{a}: '{p}' and '{q}' are a pair, but a pair holds one member, not one "
+                          f"per argument: ~{a} is not {ast.Atom(q, a.terms, persist=True)}")
+        return q, None
+    if not partners:
+        fam = next(((n, ms) for n, ms in ctx.fams if p in ms), None)
+        inv = next(((n, ms, t) for n, ms, t in ctx.invs if p in ms), None)
+        if fam:
+            return None, (f"~{p}: family {fam[0]} has {len(fam[1])} members, not two: "
+                          f"no one member is the other")
+        if inv and len(inv[1]) != 2:
+            return None, (f"~{p}: invariant {inv[0]} has {len(inv[1])} members, not two: "
+                          f"no one member is the other")
+        if inv:
+            return None, (f"~{p}: invariant {inv[0]} sums to {inv[2]}, not 1: both members "
+                          f"may hold, or neither")
+        return None, (f"~{a}: '{p}' is in no family or invariant of two members: declare the "
+                      f"pair it is one of")
+    named = " and ".join("'%s'" % q for q in partners)
+    return None, f"~{p}: '{p}' is in pairs with {named}: ~ names no one member"
+
+
+def negate_pairs(ctx: PairCtx, cat: ast.Catalog) -> ast.Catalog:
+    def elem(e):
+        if isinstance(e, ast.Not):
+            q, _ = negation_partner(ctx, e.atom)
+            if q is not None:
+                return ast.Atom(q, (), persist=True)
+        return e
+
+    def stage(d):
+        if not isinstance(d, ast.Stage) or not any(
+                isinstance(e, ast.Not) for r in d.rules for e in r.body):
+            return d
+        return ast.Stage(d.name, tuple(dataclasses.replace(r, body=tuple(elem(e) for e in r.body))
+                                       for r in d.rules))
+    decls = tuple(stage(d) for d in cat.decls)
+    return cat if decls == cat.decls else dataclasses.replace(cat, decls=decls)
 
 
 def compile_catalog(cat: ast.Catalog,
@@ -482,6 +554,16 @@ def compile_catalog(cat: ast.Catalog,
             Source(Loc("", 0, 0, f"catalog/{cat.name}"),
                    (f"extends {cat.extends}.",), ()),
             (("base", cat.extends),))])
+    # `~p` over the base's pairs too (a pack's premise over its base's
+    # family); what is left is a finding at its rule, below (compile.ml)
+    neg_ctx = PairCtx.of(cat.decls)
+    if base is not None:
+        neg_ctx = PairCtx(list(base.families) + neg_ctx.fams,
+                          list(base.invariants) + neg_ctx.invs,
+                          {**({d.name: tuple(d.args) for d in base.source.decls
+                               if isinstance(d, (ast.PredDecl, ast.BwdDecl))}
+                              if base.source is not None else {}), **neg_ctx.sigs})
+    cat = negate_pairs(neg_ctx, cat)
     prov = Provenance(*cat.provenance) if cat.provenance else \
         Provenance("hand", f"catalog {cat.name}", "unknown")
 
@@ -806,6 +888,12 @@ def compile_catalog(cat: ast.Catalog,
                                     ast.rule_line(r),
                                     [a for a in atoms if a.pred != "one"])
                 emit = emitter(rsrc, rloc)
+                for e in r.body:            # a `~p` negate_pairs did not rewrite
+                    if isinstance(e, ast.Not):
+                        _, why = negation_partner(neg_ctx, e.atom)
+                        if why:
+                            emit("negation-not-pair", why,
+                                 (("rule", r.name), ("pred", e.atom.pred)))
                 if not r.doc.strip():
                     emit("doc-missing",
                          f"{r.name}: missing %% doc (mandatory)",
@@ -862,9 +950,9 @@ def compile_catalog(cat: ast.Catalog,
                          (("var", v),))
                 consume, persist, guards = [], [], []
                 for a in r.body:
-                    if isinstance(a, ast.Distinct) \
+                    if isinstance(a, (ast.Distinct, ast.Not)) \
                             or type_tree.is_type_atom(a.pred):
-                        continue     # `X : t` is spent on the type of X
+                        continue     # `X : t` is spent on the type of X; a `~p` left is refused above
                     if a.pred in bwd or a.pred in inherited_bwd:
                         guards.append(_pattern(a))
                     elif a.persist:
