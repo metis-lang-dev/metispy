@@ -161,13 +161,15 @@ def test_a_case_says_who_is_there(tmp_path):
     assert again.counts["free(k4)"] == 1
 
 
-def test_a_program_carried_as_its_rules_has_the_key_the_link_gave_it(tmp_path):
+def test_a_program_carried_as_its_rules_has_the_key_the_link_gave_it(tmp_path, monkeypatch):
     """The load check of an image (metis.catalog.image.key_mismatches) for a package that says carried: rules: its key
     is of its rules, and a rule changed since the link is found."""
     import json
-    import subprocess
     from metis.catalog.image import program_key
     from metis.catalog.manifests import Domain
+    if not METISC.exists():
+        pytest.skip("no metisc")
+    monkeypatch.setenv("METISC", str(METISC))
     pkg = tmp_path / "beds"
     pkg.mkdir()
     src = ('catalog beds 1.\nprovenance text "t" "2026-12-15".\nlayers (dyn).\nstages (serve).\n'
