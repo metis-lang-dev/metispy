@@ -541,12 +541,31 @@ def _parse(text: str) -> ast.Catalog:
             p.next()
             at = p._here()
             cname = p.expect("ident")
-            members = p.name_list_paren()
+            # `NAME(t, u) (p q)`: the first list, a second following, is the
+            # types it is over (one member per tuple), comma-separated as a
+            # pred's; else it is the members (metisc parser.ml)
+            p.punct("(")
+            first, commas = [], False
+            while p.peek() != ("punct", ")"):
+                if p.peek() == ("punct", ","):
+                    p.next()
+                    commas = True
+                else:
+                    first.append(p.expect("ident"))
+            p.next()
+            if p.peek() == ("punct", "("):
+                if not first:
+                    p.err(f"{v} {cname}: over no types: write {v} {cname} (p q).")
+                over, members = tuple(first), p.name_list_paren()
+            else:
+                if commas:
+                    p.err(f"{v} {cname}: its members are space-separated: (p q)")
+                over, members = (), tuple(first)
             if not members:
                 p.err(f"{v} {cname}: an empty member list")
             if v == "family":
                 p.punct(".")
-                decls.append(ast.FamilyDecl(cname, members, *at))
+                decls.append(ast.FamilyDecl(cname, members, over, *at))
             else:
                 p.punct(":")
                 total = p.expect("num")
@@ -554,7 +573,7 @@ def _parse(text: str) -> ast.Catalog:
                     p.err(f"invariant {cname}: the sum is a whole number "
                           f"of tokens, got {total!r}")
                 p.punct(".")
-                decls.append(ast.InvariantDecl(cname, members, int(total),
+                decls.append(ast.InvariantDecl(cname, members, int(total), over,
                                                *at))
         elif v == "interface" and p.peek(1)[0] == "ident" \
                 and p.peek(2) == ("punct", "("):

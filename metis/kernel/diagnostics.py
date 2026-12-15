@@ -78,10 +78,12 @@ REGISTRY: Dict[str, Tuple[str, str]] = {
     # the closure declarations (patterns CHECKS.md §4): a host family
     # is read, never written; an invariant is a sum every rule keeps
     "family-member-unknown": ("error", "compile"),
+    "family-member-signature": ("error", "compile"),
     "family-produced": ("error", "compile"),
     "negation-not-pair": ("error", "compile"),
     "family-unread": ("warning", "compile"),
     "invariant-member-unknown": ("error", "compile"),
+    "invariant-member-signature": ("error", "compile"),
     "invariant-broken": ("error", "compile"),
     # spec 12: a signature naming a type nobody declared (it replaces
     # var-type-unknown, which reported it per rule variable, later);
@@ -229,6 +231,12 @@ HINTS: Dict[str, str] = {
     "family-member-unknown":
         "declare {member} with `pred`, or take it out of family {family}: "
         "a family's members are state predicates the host publishes",
+    "family-member-signature":
+        "declare {member} over ({types}), as family {family} is, or take it out: one member "
+        "per tuple needs each over the same types (it is over ({declared}))",
+    "invariant-member-signature":
+        "declare {member} over ({types}), as invariant {invariant} is, or take it out: a sum "
+        "per tuple needs each member over the same types (it is over ({declared}))",
     "family-produced":
         "read {members} with $ in {rule}: family {family} is the host's "
         "exclusive reading, no rule writes a member",
@@ -246,7 +254,7 @@ HINTS: Dict[str, str] = {
         "make {rule} keep the sum of invariant {invariant}: what it "
         "consumes of the members it produces again ({delta} now)",
     "invariant-init":
-        "make the init hold exactly {total} token(s) over {members} "
+        "make the init hold exactly {total} token(s) over {members}{at} "
         "(it holds {held}), or change the declared sum of {invariant}",
     "state-dead-end":
         "give {pred} a consumer (a release, a cancel, a done), list it as "
@@ -413,7 +421,9 @@ def make(code: str, text: str, src: Optional[Source],
         raise DiagnosticDefect(
             f"{code} @ {src.loc.decl}: context of {len(context)} lines "
             f"exceeds the cap of {CONTEXT_CAP}")
-    hint = HINTS.get(code, "").format(**dict(data))
+    fill = dict(data)
+    fill["at"] = f" at ({fill['tuple']})" if fill.get("tuple") else ""   # a tuple, when there is one (metisc diag.ml)
+    hint = HINTS.get(code, "").format(**fill)
     return Diagnostic(code, severity, src.loc, src.subject, context,
                       tuple(data), hint, text)
 

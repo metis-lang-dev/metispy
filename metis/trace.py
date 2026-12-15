@@ -1002,16 +1002,21 @@ def _only_member(path):
 
 def families(path, fams=(), member=None, program=None):
     """Exclusive family + Steady reading: for each family (a set of pred names, from --family and from the program's declared `families` when it has them) whether EXACTLY ONE
-    member holds at every tick: a summary row per family (ticks ok / zero / two_or_more), one row per violating tick with what held; then the flicker rows: a family whose
+    member holds at every tick (a declared family over types: exactly one member at each tuple that holds one, at every tick; a tuple holding none has no row): a summary row per family (ticks ok / zero / two_or_more), one row per violating tick with what held; then the flicker rows: a family whose
     held member, or a rule that fired, alternates with period <= 2 for more than 4 consecutive ticks (a-b-a-b), one row per run with its first and last tick and the pair.
     → [Table summary, Table violations, Table flicker]."""
     member = member or _only_member(path)
     ticks, exact = timeline(path, member, program)
     fams = [("+".join(f), list(f)) for f in fams]
+    typed = set()       # a family over types (metis-lang spec/00 §5a): exactly one member per tuple that holds one
     if program:
         doc = getattr(open_session(program, 1, weights_in(read(path)[0].header, member)), "doc", None)
+        over = getattr(doc, "over", None) or {}
         for name, members in getattr(doc, "families", None) or ():
-            fams.append((str(getattr(name, "name", name)), [str(getattr(x, "name", x)) for x in members]))
+            name = str(getattr(name, "name", name))
+            fams.append((name, [str(getattr(x, "name", x)) for x in members]))
+            if over.get(f"family/{name}"):
+                typed.add(name)
     summary = Table(["family", "members", "ticks", "ok", "zero", "two_or_more"], notes=["ticks: %d" % len(ticks), _note_state(exact)] + trace_note(path, member))
     bad = Table(["family", "k", "held"])
     flicker = Table(["what", "name", "first_k", "last_k", "ticks", "pair"])
@@ -1019,6 +1024,21 @@ def families(path, fams=(), member=None, program=None):
         ok = zero = many = 0
         labels = []
         for t in ticks:
+            if name in typed:
+                # per tuple: the members held at each tuple that holds one; a
+                # tuple holding none is a place with no row, not a fault
+                at = {}
+                for m in members:
+                    for a in held(m, t.counts):
+                        at.setdefault(a[len(m) + 1:-1], []).append(m)
+                labels.append(tuple(sorted((k, tuple(v)) for k, v in at.items())))
+                two = {k: v for k, v in at.items() if len(v) > 1}
+                if two:
+                    many += 1
+                    bad.rows.append([name, t.k, ["%s(%s)" % ("+".join(v), k) for k, v in sorted(two.items())]])
+                else:
+                    ok += 1
+                continue
             present = [m for m in members if held(m, t.counts)]
             labels.append(tuple(present))
             if len(present) == 1:

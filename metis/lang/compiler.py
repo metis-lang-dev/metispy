@@ -73,6 +73,10 @@ class CatalogDoc:
     # rules provably keep (checked here, every rule and link)
     families: List = field(default_factory=list)
     invariants: List = field(default_factory=list)
+    # the types a family or an invariant is over (spec/00 §5a), keyed
+    # "family/NAME" or "invariant/NAME": one member per tuple, the sum per
+    # tuple; absent, one member overall (metisc carries them in k_families)
+    over: Dict = field(default_factory=dict)
 
 
 def _pattern(a: ast.Atom):
@@ -465,39 +469,51 @@ def resolve_includes(cat: ast.Catalog, base_dir) -> ast.Catalog:
 # negation_partner, negate_pairs) ---------------------------------------
 # A family the host publishes exactly-one-of, or an invariant summing to 1,
 # with two members p and q: in every reachable state one of them holds, so
-# `~p` in a premise is `$q`, read. Exact only when neither takes arguments:
-# a pair holds one member PREDICATE, not one per argument (trace families
-# counts any atom of a member), so `~p(a)` would not be `$q(a)`.
+# `~p` in a premise is `$q`, read. A pair over no types holds one member
+# PREDICATE overall (trace families counts any atom of a member): exact only
+# when neither member takes arguments. A pair over types (`family NAME(t, u)
+# (p q).`) holds one member per tuple: `~p(X, Y)` is `$q(X, Y)`.
 
 @dataclass
 class PairCtx:
-    fams: List          # [(name, members)]
-    invs: List          # [(name, members, total)]
+    fams: List          # [(name, members, over)]
+    invs: List          # [(name, members, total, over)]
     sigs: Dict          # pred -> arg types
 
     @staticmethod
     def of(decls):
         return PairCtx(
-            [(d.name, tuple(d.members)) for d in decls if isinstance(d, ast.FamilyDecl)],
-            [(d.name, tuple(d.members), d.total) for d in decls if isinstance(d, ast.InvariantDecl)],
+            [(d.name, tuple(d.members), tuple(d.over)) for d in decls if isinstance(d, ast.FamilyDecl)],
+            [(d.name, tuple(d.members), d.total, tuple(d.over)) for d in decls
+             if isinstance(d, ast.InvariantDecl)],
             {d.name: tuple(d.args) for d in decls if isinstance(d, (ast.PredDecl, ast.BwdDecl))})
 
 
 def negation_partner(ctx: PairCtx, a: ast.Atom):
     """→ (q, None): p's partner; or (None, why): the finding's words."""
     p = a.pred
-    pairs = [("family " + n, ms) for n, ms in ctx.fams if len(ms) == 2] \
-        + [("invariant " + n, ms) for n, ms, t in ctx.invs if len(ms) == 2 and t == 1]
-    partners = sorted({ms[1] if ms[0] == p else ms[0] for _, ms in pairs if p in ms})
+    pairs = [(ms, ts) for _, ms, ts in ctx.fams if len(ms) == 2] \
+        + [(ms, ts) for _, ms, t, ts in ctx.invs if len(ms) == 2 and t == 1]
+    partners = sorted({ms[1] if ms[0] == p else ms[0] for ms, _ in pairs if p in ms})
     if len(partners) == 1:
         q = partners[0]
+        over = ()
+        for ms, ts in pairs:
+            if ts and set(ms) == {p, q}:
+                over = ts
+        if over:
+            if len(a.terms) == len(over):
+                return q, None
+            return None, (f"~{a}: '{p}' and '{q}' are a pair over ({', '.join(over)}): "
+                          f"~{p} takes {len(over)} argument(s)")
         if a.terms or ctx.sigs.get(p) or ctx.sigs.get(q):
-            return None, (f"~{a}: '{p}' and '{q}' are a pair, but a pair holds one member, not one "
-                          f"per argument: ~{a} is not {ast.Atom(q, a.terms, persist=True)}")
+            return None, (f"~{a}: '{p}' and '{q}' are a pair over no types, one member overall, "
+                          f"not one per argument: ~{a} is not {ast.Atom(q, a.terms, persist=True)}; "
+                          f"declare the pair over its types to read it per tuple")
         return q, None
     if not partners:
-        fam = next(((n, ms) for n, ms in ctx.fams if p in ms), None)
-        inv = next(((n, ms, t) for n, ms, t in ctx.invs if p in ms), None)
+        fam = next(((n, ms) for n, ms, _ in ctx.fams if p in ms), None)
+        inv = next(((n, ms, t) for n, ms, t, _ in ctx.invs if p in ms), None)
         if fam:
             return None, (f"~{p}: family {fam[0]} has {len(fam[1])} members, not two: "
                           f"no one member is the other")
@@ -518,7 +534,7 @@ def negate_pairs(ctx: PairCtx, cat: ast.Catalog) -> ast.Catalog:
         if isinstance(e, ast.Not):
             q, _ = negation_partner(ctx, e.atom)
             if q is not None:
-                return ast.Atom(q, (), persist=True)
+                return ast.Atom(q, e.atom.terms, persist=True)
         return e
 
     def stage(d):
@@ -558,8 +574,11 @@ def compile_catalog(cat: ast.Catalog,
     # family); what is left is a finding at its rule, below (compile.ml)
     neg_ctx = PairCtx.of(cat.decls)
     if base is not None:
-        neg_ctx = PairCtx(list(base.families) + neg_ctx.fams,
-                          list(base.invariants) + neg_ctx.invs,
+        bo = getattr(base, "over", {}) or {}
+        neg_ctx = PairCtx([(n, tuple(m), tuple(bo.get(f"family/{n}", ()))) for n, m in base.families]
+                          + neg_ctx.fams,
+                          [(n, tuple(m), t, tuple(bo.get(f"invariant/{n}", ())))
+                           for n, m, t in base.invariants] + neg_ctx.invs,
                           {**({d.name: tuple(d.args) for d in base.source.decls
                                if isinstance(d, (ast.PredDecl, ast.BwdDecl))}
                               if base.source is not None else {}), **neg_ctx.sigs})
@@ -1067,25 +1086,34 @@ def compile_catalog(cat: ast.Catalog,
     invariants = [d for d in cat.decls
                   if isinstance(d, ast.InvariantDecl)]
     if base is not None:
-        families = [ast.FamilyDecl(n, tuple(m)) for n, m in base.families] \
-            + families
-        invariants = [ast.InvariantDecl(n, tuple(m), t)
+        bo = getattr(base, "over", {}) or {}
+        families = [ast.FamilyDecl(n, tuple(m), tuple(bo.get(f"family/{n}", ())))
+                    for n, m in base.families] + families
+        invariants = [ast.InvariantDecl(n, tuple(m), t, tuple(bo.get(f"invariant/{n}", ())))
                       for n, m, t in base.invariants] + invariants
     state_preds = set(known_preds)
+
+    def members_known(kind, d):
+        # a member unknown; for one over types (spec/00 §5a), a member
+        # declared over other types than the family's or the invariant's
+        for m in d.members:
+            if m not in state_preds:
+                emitter(vocab.decl_source(d, f"{kind}/{d.name}"))(
+                    f"{kind}-member-unknown",
+                    f"{kind} {d.name}: '{m}' is not a declared state "
+                    f"predicate", ((kind, d.name), ("member", m)))
+            elif d.over and m in sigs and tuple(sigs[m]) != tuple(d.over):
+                emitter(vocab.decl_source(d, f"{kind}/{d.name}"))(
+                    f"{kind}-member-signature",
+                    f"{kind} {d.name}{ast.over_str(d.over)}: '{m}' is declared over "
+                    f"({', '.join(sigs[m])}): one member per tuple needs each over the "
+                    f"same types",
+                    ((kind, d.name), ("member", m), ("types", ", ".join(d.over)),
+                     ("declared", ", ".join(sigs[m]))))
     for d in families:
-        for m in d.members:
-            if m not in state_preds:
-                emitter(vocab.decl_source(d, f"family/{d.name}"))(
-                    "family-member-unknown",
-                    f"family {d.name}: '{m}' is not a declared state "
-                    f"predicate", (("family", d.name), ("member", m)))
+        members_known("family", d)
     for d in invariants:
-        for m in d.members:
-            if m not in state_preds:
-                emitter(vocab.decl_source(d, f"invariant/{d.name}"))(
-                    "invariant-member-unknown",
-                    f"invariant {d.name}: '{m}' is not a declared state "
-                    f"predicate", (("invariant", d.name), ("member", m)))
+        members_known("invariant", d)
     read_by: Dict[str, bool] = {}
     for d in cat.decls:
         if isinstance(d, ast.Stage):
@@ -1118,14 +1146,32 @@ def compile_catalog(cat: ast.Catalog,
                          (("rule", node.name), ("family", f.name),
                           ("members", " ".join(hit))))
             for inv in invariants:
-                delta = sum(1 for p in produced if p in inv.members) \
-                    - sum(1 for p in consumed if p in inv.members)
-                if delta:
-                    emit("invariant-broken",
-                         f"{node.name}: moves the sum of invariant "
-                         f"{inv.name} by {delta:+d}",
-                         (("rule", node.name), ("invariant", inv.name),
-                          ("delta", f"{delta:+d}")))
+                if not inv.over:
+                    delta = sum(1 for p in produced if p in inv.members) \
+                        - sum(1 for p in consumed if p in inv.members)
+                    if delta:
+                        emit("invariant-broken",
+                             f"{node.name}: moves the sum of invariant "
+                             f"{inv.name} by {delta:+d}",
+                             (("rule", node.name), ("invariant", inv.name),
+                              ("delta", f"{delta:+d}")))
+                    continue
+                # the sum per tuple: the members' atoms grouped by their
+                # arguments, as written; each group's delta 0 (compile.ml)
+                def tup(a):
+                    return ",".join(t.value for t in a.terms)
+                mine_c = [a for a in body if not a.persist and a.pred in inv.members]
+                mine_p = [a for a in head if a.pred != "one" and a.pred in inv.members]
+                for t in dict.fromkeys(tup(a) for a in mine_c + mine_p):
+                    delta = sum(1 for a in mine_p if tup(a) == t) \
+                        - sum(1 for a in mine_c if tup(a) == t)
+                    if delta:
+                        emit("invariant-broken",
+                             f"{node.name}: moves the sum of invariant "
+                             f"{inv.name} at ({t}) by {delta:+d}",
+                             (("rule", node.name), ("invariant", inv.name),
+                              ("delta", f"{delta:+d}"), ("tuple", t)))
+                        break
     # family-unread: the unit's own families only; a pack is judged on
     # its own rules, and the base's readers are not here to count
     for d in [d for d in cat.decls if isinstance(d, ast.FamilyDecl)]:
@@ -1165,7 +1211,9 @@ def compile_catalog(cat: ast.Catalog,
                       diagnostics=diags,
                       families=[(d.name, tuple(d.members)) for d in families],
                       invariants=[(d.name, tuple(d.members), d.total)
-                                  for d in invariants])
+                                  for d in invariants],
+                      over={**{f"family/{d.name}": tuple(d.over) for d in families if d.over},
+                            **{f"invariant/{d.name}": tuple(d.over) for d in invariants if d.over}})
 
 
 def diagnose(path, base=None) -> List:

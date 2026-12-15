@@ -304,21 +304,46 @@ def _stages_twice(path: Path, seen=None) -> List[Diagnostic]:
 def invariant_init(doc, counts: Dict[str, int]) -> List[Diagnostic]:
     """The init half of each `invariant`: COUNTS (atom -> tokens) must
     hold exactly the declared sum over the members (all ground atoms of
-    each member pred)."""
+    each member pred); for an invariant over types (spec/00 §5a), at each
+    tuple the state holds a member at: a tuple holding none holds none ever,
+    as a family's rows are only where something is (metisc Lint.invariant_init)."""
     out: List[Diagnostic] = []
+    over_of = getattr(doc, "over", {}) or {}
+
+    def split(atom):
+        if "(" in atom:
+            p, rest = atom.split("(", 1)
+            return p, rest[:-1]
+        return atom, ""
     for name, members, total in doc.invariants:
-        held = sum(n for atom, n in counts.items()
-                   if atom.split("(", 1)[0] in members)
-        if held != total:
-            out.append(make(
+        over = tuple(over_of.get(f"invariant/{name}", ()))
+        subject = f"invariant {name}{ast.over_str(over)} ({' '.join(members)}) : {total}."
+
+        def finding(held, tup):
+            at = f" at ({tup})" if tup else ""
+            return make(
                 "invariant-init",
                 f"invariant {name}: the state holds {held} token(s) over "
-                f"{' '.join(members)}, declared {total}",
-                Source(Loc("", 0, 0, f"invariant/{name}"),
-                       (f"invariant {name} ({' '.join(members)}) : {total}.",),
-                       ()),
+                f"{' '.join(members)}{at}, declared {total}",
+                Source(Loc("", 0, 0, f"invariant/{name}"), (subject,), ()),
                 (("invariant", name), ("members", " ".join(members)),
-                 ("total", str(total)), ("held", str(held)))))
+                 ("total", str(total)), ("held", str(held)))
+                + ((("tuple", tup),) if tup else ()))
+
+        def held_at(tup):
+            return sum(n for atom, n in counts.items()
+                       if split(atom)[0] in members and (not over or split(atom)[1] == tup))
+        if not over:
+            held = held_at("")
+            if held != total:
+                out.append(finding(held, ""))
+            continue
+        tuples = list(dict.fromkeys(split(atom)[1] for atom, n in counts.items()
+                                    if n > 0 and split(atom)[0] in members))
+        for tup in tuples:
+            held = held_at(tup)
+            if held != total:
+                out.append(finding(held, tup))
     return out
 
 

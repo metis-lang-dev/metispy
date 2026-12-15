@@ -246,3 +246,30 @@ def test_the_cli_says_a_trace_error_in_one_line(tmp_path, capsys):
     assert T._main(["count", str(d), "a"]) == 2
     err = capsys.readouterr().err
     assert err.startswith("metis.trace: --member: the trace has m, n") and "Traceback" not in err and err.count("\n") == 1
+
+
+def test_a_family_over_types_is_exactly_one_per_tuple_that_holds_one(tmp_path, program, monkeypatch):
+    """A family over types (metis-lang spec/00 §5a): at each tuple that holds a member, exactly one; a tuple
+    holding none has no row (the world gives rows only where a device is), so it is no fault. CONTROL: the same
+    family over no types counts both members held (at other tuples) as two at once."""
+    d = write(tmp_path / "t", [
+        tick(0, ["+going_on(wash,here)", "+still(dry,here)"], []),        # two tuples, one each: ok
+        tick(1, ["+still(wash,here)"], []),                               # wash here: both: a fault
+        tick(2, ["-going_on(wash,here)", "-still(wash,here)", "-still(dry,here)"], []),   # nothing: ok
+    ])
+    real = T.open_session
+
+    def declared(over):
+        def session(p, seed=1, weights=()):
+            sh = real(p, seed, weights)
+            sh.doc.families = [("going", ("going_on", "still"))]
+            sh.doc.over = {"family/going": ("job", "place")} if over else {}
+            return sh
+        return session
+    monkeypatch.setattr(T, "open_session", declared(True))
+    summary, bad, _ = T.families(d, [], program=program)
+    assert summary.rows == [["going", ["going_on", "still"], 3, 2, 0, 1]]
+    assert bad.rows == [["going", 1, ["going_on+still(wash,here)"]]]
+    monkeypatch.setattr(T, "open_session", declared(False))
+    summary, _, _ = T.families(d, [], program=program)
+    assert summary.rows == [["going", ["going_on", "still"], 3, 0, 1, 2]]

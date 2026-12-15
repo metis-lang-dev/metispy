@@ -88,8 +88,67 @@ def test_every_non_pair_is_refused_with_metiscs_words():
 
 @pytest.mark.parametrize("name", ["parse_dollar.llp", "parse_type.llp", "parse_head.llp"])
 def test_the_parser_refuses_a_negated_read_a_negated_type_and_a_negated_head(name):
-    gold = (LANG / "corpus/goldens/negation_refusals.txt").read_text().splitlines()
-    words = dict(zip(["parse_dollar.llp", "parse_type.llp", "parse_head.llp"], gold[-3:]))[name].split(": ", 2)[2]
+    gold = [g for g in (LANG / "corpus/goldens/negation_refusals.txt").read_text().splitlines()
+            if g.startswith("parse error: ")]
+    words = dict(zip(["parse_dollar.llp", "parse_type.llp", "parse_head.llp"], gold))[name].split(": ", 2)[2]
     with pytest.raises(Exception) as e:
         parser.parse_file(NEG / name)
     assert words in str(e.value)
+
+
+# -- a pair over types (spec/00 §5a): one member per tuple, ~p(X, Y) is $q(X, Y) ------------------------------
+
+def test_a_pair_over_types_parses_prints_and_keeps_its_types():
+    cat = parser.parse_file(NEG / "tuples.llp")
+    fam = next(d for d in cat.decls if isinstance(d, ast.FamilyDecl))
+    inv = next(d for d in cat.decls if isinstance(d, ast.InvariantDecl))
+    assert (fam.name, fam.over, fam.members) == ("going", ("job", "place"), ("going_on", "still"))
+    assert ast.decl_line(inv) == "invariant seat(place) (seat_free seat_taken) : 1."
+    assert parser.parse(ast.pretty(cat)) == cat
+    assert load_llp(NEG / "tuples.llp").over == {"family/going": ("job", "place"), "invariant/seat": ("place",)}
+
+
+def test_a_typed_negation_passes_its_arguments_through():
+    from metis.lang.compiler import resolve_includes
+    cat = resolve_includes(parser.parse_file(NEG / "tuples.llp"), NEG)
+    body = {r.name: r.body for d in cat.decls if isinstance(d, ast.Stage) for r in d.rules}
+    assert str(body["ask"][0]) == "$still(J,here)" and str(body["sweep"][0]) == "$going_on(J,S)"
+    assert str(body["note"][0]) == "$seat_taken(S)"
+
+
+def test_typed_sugar_and_hand_are_one_program_and_one_wire():
+    assert _program(load_llp(NEG / "tuples.llp")) == _program(load_llp(NEG / "tuples_hand.llp"))
+    assert _wire(NEG / "tuples.llp") == _wire(NEG / "tuples_hand.llp")
+
+
+@pytest.mark.skipif(metisc() is None, reason="no metisc ($METISC, or on PATH)")
+def test_metispys_typed_wire_is_metiscs():
+    out = subprocess.run([metisc(), "--wire", "tuples.llp"], cwd=NEG, check=True,
+                         capture_output=True, text=True).stdout
+    assert _wire(NEG / "tuples.llp") == out
+
+
+def test_a_pair_over_types_is_refused_with_metiscs_words():
+    """Members over other types (an arity, a type, an invariant's), a sum moved at one tuple, ~ with another number
+    of arguments. metispy prefixes a rule's finding with its line, metisc every finding with file:line."""
+    gold = [re.sub(r"^tuples_refused\.llp:\d+: ", "", g)
+            for g in (LANG / "corpus/goldens/negation_refusals.txt").read_text().splitlines()
+            if g.startswith("tuples_refused.llp:")]
+    with pytest.raises(LangError) as e:
+        load_llp(NEG / "tuples_refused.llp")
+    got = [re.sub(r"^line \d+: ", "", m.strip()) for m in str(e.value).splitlines()[1:]]
+    assert got == gold and len(gold) == 6
+
+
+def test_an_invariant_over_types_holds_its_sum_at_each_tuple_that_holds_a_member():
+    """here holds 2 (refused), porch 1 (beyond the type's members: fine), hall none (no row: none ever)."""
+    from metis.lint import init_counts, invariant_init
+    doc = load_llp(NEG / "tuples_init.llp")
+    d = invariant_init(doc, init_counts((NEG / "tuples_init.llp").read_text()))
+    assert [(x.code, dict(x.data).get("tuple"), dict(x.data)["held"]) for x in d] == [("invariant-init", "here", "2")]
+    gold = (LANG / "corpus/goldens/negation_refusals.txt").read_text()
+    assert d[0].hint in gold
+    # CONTROL: the same invariant over no types sums every tuple: 3 tokens, refused once overall
+    doc.over = {}
+    d = invariant_init(doc, init_counts((NEG / "tuples_init.llp").read_text()))
+    assert [(dict(x.data).get("tuple"), dict(x.data)["held"]) for x in d] == [(None, "3")]
