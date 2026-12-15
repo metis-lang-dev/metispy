@@ -111,9 +111,53 @@ def _names(vs):
     return list(vs)
 
 
+SLOT_CALLS_WORLDS = ["home"]
+SLOT_CALLS_KEYS = ("calls", "many", "verbs", "ask")
+
+
+def slot_calls(name, s, verbs=None):
+    """A slot of the calls form, {calls: home, many, verbs, ask}: words that name things of the world, for the host
+    to find (the rules never hold them); None when the slot is of another form. Its data as dagent.SlotCalls (Go's
+    twin, ParseSlotCalls): calls, many (False), verbs ([]: every verb of the card), ask ("": the host's own)."""
+    if not isinstance(s, dict) or "calls" not in s:
+        return None
+    unknown = sorted(k for k in s if k not in SLOT_CALLS_KEYS)
+    if unknown:
+        raise ValueError("slot %s: %r is no key of a calls slot (calls, many, verbs, ask)" % (name, unknown))
+    if s["calls"] not in SLOT_CALLS_WORLDS:
+        raise ValueError("slot %s: calls %r: one of %r" % (name, s["calls"], SLOT_CALLS_WORLDS))
+    many = s.get("many", False)
+    if not isinstance(many, bool):
+        raise ValueError("slot %s: many %r: true or false" % (name, many))
+    vs = s.get("verbs")
+    if vs is not None:
+        if not isinstance(vs, list) or not vs:
+            raise ValueError("slot %s: verbs %r: a list of the card's verbs" % (name, vs))
+        for v in vs:
+            if not isinstance(v, str) or (verbs and v not in verbs):
+                raise ValueError("slot %s: verb %r is not one of the card's (%r)" % (name, v, verbs))
+    ask = s.get("ask", "")
+    if "ask" in s and (not isinstance(ask, str) or not ask):
+        raise ValueError("slot %s: ask %r: the question, in words" % (name, ask))
+    return {"calls": s["calls"], "many": many, "verbs": list(vs or []), "ask": ask}
+
+
+def slots_calls(spec):
+    """The card's slots of the calls form, by name (dagent.Spec.Slots)."""
+    verbs = verb_names(spec) if spec.get("verbs") else []
+    out = {}
+    for k, s in (spec.get("slots") or {}).items():
+        c = slot_calls(k, s, verbs)
+        if c is not None:
+            out[k] = c
+    return out
+
+
 def slot_schema(s):
     if s == "number" or s == "string":
         return {"type": s}
+    if isinstance(s, dict) and "calls" in s:  # words for the host to find: a string to the model (slot_calls)
+        return {"type": "string"}
     if "enum" in s:
         return {"enum": _names(s["enum"])}
     if "object" in s:
@@ -122,11 +166,12 @@ def slot_schema(s):
         return {"type": "array", "items": {"type": "object", "properties": {
             "relation": {"enum": _names(s["relations"])}, "reference": _ref(_names(s["reference"]))},
             "required": ["relation", "reference"]}}
-    raise ValueError("slot %r: number | string | {enum} | {object} | {relations, reference}" % (s,))
+    raise ValueError("slot %r: number | string | {enum} | {object} | {relations, reference} | {calls}" % (s,))
 
 
 def schema(spec):
     props = {"intent": {"enum": verb_names(spec)}}
+    slots_calls(spec)  # a calls slot is checked where the schema is made
     for k, s in spec.get("slots", {}).items():
         props[k] = slot_schema(s)
     return {"type": "object", "properties": props, "required": ["intent"]}
