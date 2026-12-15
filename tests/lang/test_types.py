@@ -159,3 +159,27 @@ def test_a_case_says_who_is_there(tmp_path):
     again._say = lambda *_: None
     again.do_member("timer k4")
     assert again.counts["free(k4)"] == 1
+
+
+def test_a_program_carried_as_its_rules_has_the_key_the_link_gave_it(tmp_path):
+    """The load check of an image (metis.catalog.image.key_mismatches) for a package that says carried: rules: its key
+    is of its rules, and a rule changed since the link is found."""
+    import json
+    import subprocess
+    from metis.catalog.image import program_key
+    from metis.catalog.manifests import Domain
+    pkg = tmp_path / "beds"
+    pkg.mkdir()
+    src = ('catalog beds 1.\nprovenance text "t" "2026-12-15".\nlayers (dyn).\nstages (serve).\n'
+           'namespace s produce (dyn).\ntype bed {b1} open.\npred free(bed) : s.\npred taken(bed) : s.\npred ask : s.\n'
+           'stage serve {\n  %% I take it.\n  take [dyn] : ask * free(B) -o taken(B).\n}\n#init free(B) 1\n')
+    (pkg / "beds.llp").write_text(src)
+    man = {"program": "beds.llp", "carried": "rules", "line": "beds", "display": "beds"}
+    (pkg / "domain.yaml").write_text("".join(f"{k}: {v}\n" for k, v in man.items()))
+    r = subprocess.run([METISC, "--link", str(pkg)], capture_output=True, text=True, cwd=tmp_path)
+    assert r.returncode == 0, r.stdout + r.stderr
+    image = json.loads(next(pkg.glob("build/*/image.json")).read_text())
+    dom = Domain("beds", pkg, man)
+    assert program_key(dom) == image["members"][0]["wire_key"]
+    (pkg / "beds.llp").write_text(src.replace("ask * free(B)", "ask * $free(B)"))
+    assert program_key(dom) != image["members"][0]["wire_key"]

@@ -186,6 +186,9 @@ def program_key(dom):
     from metis.kernel import artifact
     from metis.kernel.nets import program_key as key
     files = dom.serves()
+    if dom.manifest.get("carried") == "rules":
+        return artifact.rules_key(artifact.rules(Path(files[0]), [Path(f) for f in files[1:]],
+                                                 Path(dom.dir) / "domain.yaml"))
     doc, case, _ = artifact.served_doc(Path(files[0]), files[1:], Path(dom.dir) / "domain.yaml")
     return key(doc.catalog.ground(dict(case["init"])))
 

@@ -180,6 +180,38 @@ def metisc() -> Optional[str]:
     return shutil.which("metisc")
 
 
+def rules(program: Path, extensions: Sequence[Path], manifest=None) -> str:
+    """rules.wire of a program carried as its rules (metis-lang spec 21 §5), which metisc alone writes: an error where
+    there is none, for the key of such a program is the key of these lines."""
+    import subprocess
+    from metis.catalog import metisc_env
+    m = metisc()
+    if not m:
+        raise RuntimeError(f"{Path(program).name} is carried as its rules: that needs metisc ($METISC, or on PATH)")
+    cmd = [m, "--rules", str(program)]
+    for e in extensions:
+        cmd += ["--extension", str(e)]
+    if manifest is not None and not isinstance(manifest, dict):
+        cmd += ["--manifest", str(manifest)]
+    r = subprocess.run(cmd, capture_output=True, text=True, env=metisc_env())
+    if r.returncode != 0:
+        raise RuntimeError(f"metisc --rules {Path(program).name}: exit {r.returncode}: "
+                           f"{(r.stderr or r.stdout).strip()[:400]}")
+    return r.stdout
+
+
+def rules_key(text: str) -> str:
+    """The program key of a rules.wire (metis-lang src/rules.ml key): its lines but the comments, the mark and the
+    start, then the first stage and the starting atoms."""
+    import hashlib
+    lines = text.splitlines()
+    body = [x for x in lines if x and x[0] not in "#MIS"]
+    start = next((x.split()[1:] for x in lines if x.startswith("I ")), [])
+    stage = next(x.split()[1] for x in lines if x.startswith("G "))
+    counts = sorted(f"i {a}:{n}" for a, n in zip(start[::2], start[1::2]) if int(n) > 0)
+    return hashlib.sha256(("\n".join(body + [f"init-stage {stage}"] + counts) + "\n").encode()).hexdigest()
+
+
 def wire(program: Path, extensions: Sequence[Path], doc, prog, steps, manifest=None):
     """(ground.wire text, who made it): `metisc --wire` when metisc is
     there — the compiler the bundle points at (bundle-compiler s-3985caf6);
