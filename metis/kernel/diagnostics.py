@@ -89,7 +89,6 @@ REGISTRY: Dict[str, Tuple[str, str]] = {
     # spec 21: a subtype whose parent is missing or is itself below it; a
     # static head that holds one run-time member in two places
     "type-parent": ("error", "compile"),
-    "static-same-member": ("error", "compile"),
     "interface-member": ("error", "compile"),
     # eval-perf P11 (spec 14 §1): a rule whose guards close a cycle —
     # its grounding is AGM-bounded, not output-linear (advisory)
@@ -280,10 +279,6 @@ HINTS: Dict[str, str] = {
     "type-parent":
         "a subtype stands under one declared type: declare {parent}, or "
         "take {type} out from under it",
-    "static-same-member":
-        "the members of {type} arrive at run time, so a static predicate "
-        "knows them by type only: compare them in a rule (a shared "
-        "variable, or X <> Y)",
     "guard-cyclic":
         "a guard over all of {{{vars}}}, or a precomputed table, makes it "
         "acyclic; the program is still correct",

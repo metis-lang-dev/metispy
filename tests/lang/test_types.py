@@ -39,8 +39,10 @@ def test_round_trip(f):
     (TYPES / "declared.llp", [], None),      # no variable over an open type
     (TYPES / "case.llp", [], None),          # its own `#member`s
     (TYPES / "tie.llp", [], dict(dev=["zed", "bea"], lamp=["abe"])),
+    (TYPES / "kinds.llp", [], {"ours": ["v1", "v2"], "thing": ["t1"],
+                               "class": ["c1"]}),    # one member, twice in a head
     (DESK / "desk.llp", [DESK / "home.llp", DESK / "bookings.llp"], ACTS),
-], ids=["home", "declared", "case", "tie", "desk"])
+], ids=["home", "declared", "case", "tie", "kinds", "desk"])
 def test_ground_wire_is_metiscs(program, extensions, members):
     if not METISC.exists():
         pytest.skip("no metisc")

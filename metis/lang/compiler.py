@@ -678,23 +678,6 @@ def compile_catalog(cat: ast.Catalog,
                 emit("type-unknown", f"{a}: '{a.pred[1:]}' is not a type",
                      (("pred", str(a)), ("type", a.pred[1:])))
 
-    def same_member(emit, h):
-        """A static row knows a run-time member by its type only: a head
-        that holds one variable at two open positions would say two
-        members are the same."""
-        sig = sigs.get(h.pred, ())
-        if len(sig) != len(h.terms):
-            return
-        seen = set()
-        for t, ty in zip(h.terms, sig):
-            if t.kind != "var" or not type_tree.is_open(tree, ty):
-                continue
-            if t.value in seen:
-                emit("static-same-member",
-                     f"{h}: {t.value} stands twice where members arrive at "
-                     f"run time", (("var", t.value), ("type", ty)))
-            seen.add(t.value)
-
     # read-scope validation: formals are vars; scope atoms are declared
     # resource preds; guards are bwd; every scope-atom var is bound by a
     # formal or enumerated by a guard.
@@ -780,7 +763,6 @@ def compile_catalog(cat: ast.Catalog,
                      (("var", v), ("type", ty)))
             vs = tuple(sorted({t.value for t in d.atom.terms
                                if t.kind == "var"}))
-            same_member(emit, d.atom)
             horn_entry(HornClause(str(d.atom), _pattern(d.atom),
                                   _narrowed(d.atom, (), sigs, tree),
                                   vars=vs), "", fsrc)
@@ -793,7 +775,6 @@ def compile_catalog(cat: ast.Catalog,
             vs = tuple(sorted({t.value for a in (d.head,) + d.body
                                for t in a.terms if t.kind == "var"}))
             type_atoms(emitter(hsrc), (d.head,) + d.body)
-            same_member(emitter(hsrc), d.head)
             horn_entry(HornClause(str(d.head), _pattern(d.head),
                                   tuple(_pattern(b) for b in d.body)
                                   + _narrowed(d.head, d.body, sigs, tree),
