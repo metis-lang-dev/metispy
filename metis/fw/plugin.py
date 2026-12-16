@@ -127,6 +127,30 @@ class ExoEvent:
     ops: Tuple[str, ...] = ()
 
 
+def do_fields(x: str):
+    """A do-line's body as its atom and its count: an atom with arguments runs to the parenthesis that closes its
+    first, written with or without spaces between its arguments ('p(a, b)' is p(a,b), the counts' own spelling), and
+    whitespace in a quoted argument is kept. One without arguments ends at the first space."""
+    x = x.strip()
+    i = x.find("(")
+    if i < 0 or any(c in x[:i] for c in " \t"):
+        return x.split()
+    out, depth, quoted = [], 0, False
+    for j, c in enumerate(x):
+        if c == '"':
+            quoted = not quoted
+        elif not quoted and c in " \t":
+            continue
+        elif not quoted and c == "(":
+            depth += 1
+        elif not quoted and c == ")":
+            depth -= 1
+        out.append(c)
+        if depth == 0 and c == ")" and not quoted:
+            return ["".join(out)] + x[j + 1:].split()
+    return x.split()        # unbalanced: as it was, and the caller refuses what it cannot read
+
+
 def parse_do_line(line: str) -> Tuple[str, str, int]:
     """'+atom [n]' / '-atom [n]' -> (sign, atom, n)."""
     s = line.strip()
@@ -135,7 +159,7 @@ def parse_do_line(line: str) -> Tuple[str, str, int]:
     if not s or s[0] not in "+-":
         raise PluginError(f"tick do-line {line!r}: want +atom [n] or "
                           "-atom [n]")
-    parts = s[1:].split()
+    parts = do_fields(s[1:])
     if not parts or len(parts) > 2:
         raise PluginError(f"tick do-line {line!r}: want +atom [n]")
     try:

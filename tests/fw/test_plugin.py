@@ -9,7 +9,7 @@ import io
 
 import pytest
 
-from metis.fw.plugin import PluginError, exo_event, load_plugin
+from metis.fw.plugin import PluginError, exo_event, load_plugin, parse_do_line
 from metis.fw.registry import PortError
 from metis.kernel.factorize import ScopeViolation
 from metis.kernel.record import recover, surprise_record
@@ -174,6 +174,26 @@ def test_step_at_quiescence_ticks_instead_of_latching_done(tmp_path):
     assert r.counts.get("dooropen") == 1
     _say(r, out, "undo")                 # undo restores the env too
     assert r.plugin.hour == 9 and "dooropen" not in r.counts
+
+
+@pytest.mark.parametrize("line,want", [
+    ("+cmd_air(night, u1)", ("+", "cmd_air(night,u1)", 1)),
+    ("-cmd_air( heat_on ,u2 ) 2", ("-", "cmd_air(heat_on,u2)", 2)),
+    ("do +mode(u1, boost) 1", ("+", "mode(u1,boost)", 1)),
+    ("+cmd_air(night,u1) 3", ("+", "cmd_air(night,u1)", 3)),
+    ('+said("a b", u1)', ("+", 'said("a b",u1)', 1)),     # CONTROL: a quoted space is the argument's own
+    ("+idle 2", ("+", "idle", 2)),                         # CONTROL: no arguments, as before
+])
+def test_a_do_lines_atom_is_one_with_or_without_spaces(line, want):
+    """'+cmd_air(night, u1)' is the atom cmd_air(night,u1), as the counts spell it (metis-runtime's parseDo
+    likewise)."""
+    assert parse_do_line(line) == want
+
+
+@pytest.mark.parametrize("line", ["+cmd_air(night, u1) many", "+cmd_air(night, u1) 1 2", "cmd_air(night)"])
+def test_what_is_not_a_do_line_is_still_refused(line):
+    with pytest.raises(PluginError):                       # CONTROL
+        parse_do_line(line)
 
 
 def test_exo_event_replays_its_own_edit_exactly():
